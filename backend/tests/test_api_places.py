@@ -1,0 +1,102 @@
+import io
+
+import pytest
+from django.core.management import call_command
+
+from places.models import PetPolicy, Place
+
+BASE = "/api/v1/places/"
+
+
+@pytest.fixture
+def seeded(db):
+    call_command("seed_demo_places")
+
+
+def by_name(name):
+    return Place.objects.get(name=name)
+
+
+# region: test_places
+def test_연습용_장소_6곳이_들어간다(seeded):
+    assert Place.objects.count() == 6 and PetPolicy.objects.count() == 6
+    call_command("seed_demo_places")  # 다시 실행해도 늘어나지 않아요
+    assert Place.objects.count() == 6
+
+
+def test_목록은_20개씩_count_results_모양(seeded, api):
+    res = api.get(BASE + "?kind=cafe")
+    assert (
+        res.status_code == 200
+        and res.data["count"] == 3
+        and {"next", "previous", "results"} <= set(res.data)
+    )
+
+
+def test_이름_검색(seeded, api):
+    assert [p["name"] for p in api.get(BASE + "?q=구름").data["results"]] == ["구름 카페"]
+
+
+def test_실내_요청이면_야외_전용_카페는_조건_불일치(seeded, api):
+    pid = by_name("초록뜰 카페").id
+    res = api.get(f"{BASE}{pid}/check/?area=indoor&date=2026-12-26&time=14:00")
+    assert res.status_code == 200 and res.data["status"] == "no"
+    assert res.data["reasons"][0]["code"] == "OUTDOOR_ONLY"
+    assert res.data["open_at_visit"] is True and res.json()["policy"]["verified_at"] == "2026-12-14"
+
+
+def test_구름_카페는_실내_요청도_조건_충족(seeded, api):
+    pid = by_name("구름 카페").id
+    assert (
+        api.get(f"{BASE}{pid}/check/?area=indoor&date=2026-12-26&time=14:00").data["status"] == "ok"
+    )
+
+
+def test_월요일_휴무인_식당(seeded, api):
+    pid = by_name("봄날식당").id
+    res = api.get(f"{BASE}{pid}/check/?date=2026-12-28&time=12:00")  # 2026-12-28은 월요일
+    assert res.data["status"] == "no" and res.data["open_at_visit"] is False
+
+
+def test_나무집_카페는_확인_필요_배지(seeded, api):
+    pid = by_name("나무집 카페").id
+    res = api.get(f"{BASE}{pid}/check/?date=2026-12-26&time=14:00")
+    assert (
+        res.data["status"] == "check"
+        and "시간 미확인" in res.data["badges"]
+        and res.data["open_at_visit"] is None
+    )
+
+
+def test_목록에도_check가_붙고_status로_거를_수_있다(seeded, api):
+    res = api.get(BASE + "?date=2026-12-26&time=14:00&area=indoor&status=ok,check")
+    names = {p["name"] for p in res.data["results"]}
+    assert "구름 카페" in names and "초록뜰 카페" not in names and "달빛식당" not in names
+    assert all("check" in p for p in res.data["results"])
+
+
+def test_잘못된_날짜는_400과_없는_장소는_404(seeded, api):
+    assert api.get(BASE + "?date=내일").data["code"] == "VALIDATION_ERROR"
+    res = api.get(BASE + "9999/")
+    assert res.status_code == 404 and res.data["code"] == "PLACE_NOT_FOUND"
+
+
+# endregion
+
+
+# region: test_fixture_roundtrip
+def test_fixture로_저장하고_다시_불러오면_똑같다(seeded, tmp_path):
+    out = io.StringIO()
+    call_command("dumpdata", "places", indent=2, stdout=out)  # DB → JSON
+    Place.objects.all().delete()
+    assert Place.objects.count() == 0
+    path = str(tmp_path / "roundtrip_places.json")
+    open(path, "w", encoding="utf-8").write(out.getvalue())
+    call_command("loaddata", path)  # JSON → DB
+    assert (
+        Place.objects.count() == 6
+        and PetPolicy.objects.get(place=by_name("초록뜰 카페")).area == "outdoor"
+    )
+
+
+# endregion

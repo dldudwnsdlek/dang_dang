@@ -1,0 +1,65 @@
+# 장소 데이터
+
+## 이번 적재
+
+[한국문화정보원 전국 반려동물 동반 가능 문화시설 위치 데이터](https://www.data.go.kr/data/15111389/fileData.do) · 공공데이터포털 15111389 · 파일 버전 20250324 · 다운로드 2026-12-19 · 포털 이용허락범위 제한 없음. 원본은 `backend/data/raw/kcisa.csv`에 두며 Git에서 제외합니다. 각 장소의 작성일은 CSV 행별 최종작성일입니다. 다운로드일을 팀 확인일로 사용하지 않습니다.
+
+| 시도 | 여행지 | 식당 | 카페 | 합계 |
+|---|---:|---:|---:|---:|
+| 서울 | 49 | 130 | 269 | 448 |
+| 경기 | 177 | 3 | 239 | 419 |
+| 인천 | 49 | 1 | 28 | 78 |
+| 합계 | 275 | 134 | 536 | 945 |
+
+문화정보원 원본 70,650행 중 수도권 34,387행, 동반 가능 Y 33,237행, 대상 종류 및 좌표 통과 727행입니다. 이름과 도로명주소로 중복 18행을 제거하고 50m 안 유사 이름 3쌍을 병합했습니다. 자동 검사에서 범위 밖 좌표, 남은 유사 중복, 출처·날짜 누락은 각각 0건이었습니다.
+
+- `places/services/csv_loader.py`에서 시설명·시도 명칭·시군구 명칭·도로명주소·위도·경도를 매핑합니다. 카테고리3의 여행지는 산책·자연, 박물관·미술관·문예회관은 문화 태그로 분류합니다. 활동 태그는 원본 분류에서 추정한 선호도 계산용입니다.
+- 운영시간과 휴무일 원문을 보존합니다. 요일별 해석이 가능한 곳은 655곳입니다. 읽지 못한 시각은 시간 미확인으로 표시합니다. 임시휴무나 공휴일 예외는 현장 확인이 필요합니다.
+- 반려동물 제한사항·입장 가능 크기·추가 요금·시설 구분으로 규정 원문을 구성합니다. 실내 시설만으로 실내 동반을 추정하지 않습니다. 규정 해석은 parsed 285곳, partial 660곳, none 0곳입니다. 구역이 없는 경우 JSON null을 유지합니다. 야외 284곳, 실내 1곳, 미확인 660곳입니다. ‘오늘맑음’은 2022-11-30 원문의 ‘실내 정원 좌석만 동반 가능’을 근거로 표시하며 최신 정보 확인이 필요합니다.
+- 2년 초과 자료 618곳은 기본 코스 후보에서 제외합니다. 자료 작성 후 영업·동반 규정이 달라졌을 수 있습니다. 팀이 확인한 실제 장소는 아직 없습니다.
+
+## 2차 추가 자료
+
+2026-12-19에 내려받은 원본은 모두 `backend/data/raw/`에 두고 Git에서 제외했습니다. 위 표에는 문화정보원 706곳, 식약처·서울시 대조 순증 234곳, 관광공사 5곳을 합산했습니다.
+
+- [식품안전나라 반려동물 동반 출입 업소](https://www.foodsafetykorea.go.kr/portal/petKorea.do)의 `mfds.xlsx`에서 업소명·업종·지역·업소주소를 사용했습니다. 전국 3,028건 중 수도권 1,579건을 임시 적재했습니다. 시트 범위가 A1로 잘못 표시돼 행을 다시 탐색합니다.
+- [서울 일반음식점 OA-23056](https://data.seoul.go.kr/dataList/OA-23056/S/1/datasetView.do)의 `general.csv`와 [서울 휴게음식점 OA-23059](https://data.seoul.go.kr/dataList/OA-23059/S/1/datasetView.do)의 `rest.csv`에서 사업장명·도로명주소·업종·업태·영업상태·상세상태·관리번호·X/Y좌표를 사용했습니다. 두 파일에서 CP949로 읽지 못한 행을 각각 4건 제외하고 행 번호를 기록했습니다. 기획서의 EPSG:5179 기준으로 WGS84로 변환했습니다.
+- 서울 업소 587건 중 526건 일치, 이름만 일치 26건, 미발견 35건입니다. 식당 127곳과 카페 109곳을 반영하고 추가 분류 290건은 보류했습니다. 문화정보원과 겹치는 2쌍을 병합했습니다.
+- 등록 사실만으로 동반 구역을 확정하지 않습니다. 식약처 대조분의 `source_written_at`에는 목록 대조일을 넣고 화면에 ‘목록 대조’로 표시합니다. 팀이 확인한 날짜는 `verified_at`에 별도로 저장합니다.
+
+## 3차 관광공사 적재
+
+2026-12-19 [한국관광공사 반려동물 동반여행 서비스](https://www.data.go.kr/data/15135102/openapi.do)에서 서울 카페 5곳의 목록과 동반 정보를 조회해 반영했습니다. 목록과 상세를 모두 받은 뒤 한 번에 저장합니다. API 실패나 호출 예산 초과 시 이전 데이터를 유지합니다. 검색 시 외부 API를 호출하지 않습니다.
+
+- `areaBasedList2`에서 `lDongRegnCd=11`, `lclsSystm2=FD05`로 제한했습니다. `contentid`는 출처 ID, `title`은 이름, `addr1`과 `addr2`는 주소, `mapy`와 `mapx`는 위도와 경도, `modifiedtime` 앞 8자리는 작성일입니다. 이미지는 제외합니다.
+- `detailPetTour2`에서 `acmpyTypeCd`, `acmpyPsblCpam`, `acmpyNeedMtr`, `etcAcmpyInfo`, `relaAcdntRiskMtr`를 규정 원문으로 보존합니다. 5곳 모두 일반 반려견의 실내 동반 근거가 없었습니다. 보조견 관련 문구가 있는 2곳은 일반 동반 여부도 미확인입니다.
+- 기존 940곳 DB에서는 백업 후 아래 두 명령으로 후보를 먼저 검사하고 저장합니다. 2차에서 처음 업데이트할 때는 `python manage.py prepare_places`로 문화정보원 원문의 좌석 조건도 다시 해석합니다. 이후 관광공사만 갱신할 때는 `python manage.py prepare_places --source kto`를 사용합니다. 두 경우 모두 `python manage.py check_places --strict`로 점검합니다. 1일 1회 갱신 일정은 아직 등록하지 않았습니다.
+
+```sh
+python manage.py load_kto_pet --regions 서울 --cafes --max-calls 8 --dry-run
+python manage.py load_kto_pet --regions 서울 --cafes --max-calls 8
+```
+
+## 원본에서 재생성
+
+`backend/`에서 새 DB로 실행합니다. 1차의 706곳이 이미 있는 DB는 백업 후 `load_mfds`부터 `check_places`까지만 실행할 수 있습니다. 기존 사용자·코스가 있는 DB에 연습용 장소를 섞지 않습니다.
+
+```sh
+export DJANGO_DB_NAME=import.sqlite3
+python manage.py migrate
+python manage.py load_kcisa data/raw/kcisa.csv
+python manage.py load_mfds data/raw/mfds.xlsx
+python manage.py match_seoul_license --general data/raw/general.csv --rest data/raw/rest.csv --as-of 2026-12-19
+python manage.py load_kto_pet --regions 서울 --cafes --max-calls 8
+python manage.py dedupe_places
+python manage.py prepare_places
+python manage.py check_places --strict
+python manage.py dumpdata places.Place -o fixtures/places.json
+python manage.py dumpdata places.PetPolicy -o fixtures/policies.json
+python manage.py dumpdata places.SupplyItem places.PlaceSupply -o fixtures/supplies.json
+unset DJANGO_DB_NAME
+```
+
+원본 날짜가 다르면 `--as-of`에 실제 목록 대조일을 지정합니다. 관광공사 수집에는 `KTO_SERVICE_KEY`가 필요하며 응답 시점에 따라 건수가 달라질 수 있습니다. 두 환경에서 같은 ID를 사용하려면 공유 fixture를 빈 DB에 복원합니다. 기존 회원이나 저장 코스가 있는 DB에 fixture를 다시 적재하지 않습니다.
+
+`prepare_places` 이후에는 팀에서 확인한 자료만 `import_verified`로 반영합니다. [시연 후보와 확인 항목](../../docs/verification.md)을 참고합니다. 외부 배포 전 식약처 이용 조건, 카카오맵 좌표 5곳, 규정 원문 20건의 대조가 남았습니다.

@@ -1,0 +1,247 @@
+// 댕댕트립 · M2–M4 구현 스키마, 2026-12-19
+// Django 내부 테이블과 인증 프레임워크의 그룹·권한 조인 테이블은 생략
+
+Table accounts_user {
+  "id" bigint [pk, not null]
+  "password" varchar(128) [not null]
+  "last_login" datetime
+  "is_superuser" boolean [not null]
+  "first_name" varchar(150) [not null]
+  "last_name" varchar(150) [not null]
+  "is_staff" boolean [not null]
+  "is_active" boolean [not null]
+  "date_joined" datetime [not null]
+  "email" varchar(254) [unique, not null]
+  "nickname" varchar(20) [unique, not null]
+}
+
+Table dogs_dog {
+  "id" bigint [pk, not null]
+  "owner_id" bigint [not null]
+  "name" varchar(20) [not null]
+  "weight_kg" decimal(4,1) [not null]
+  "breed" varchar(40)
+  "size_class" varchar(10) [not null]
+  "profile" json
+}
+
+Table places_place {
+  "id" bigint [pk, not null]
+  "kind" varchar(12) [not null]
+  "tags" json [not null]
+  "name" varchar(100) [not null]
+  "sido" varchar(20) [not null]
+  "sigungu" varchar(20) [not null]
+  "road_address" varchar(200) [not null]
+  "lat" decimal(9,6) [not null]
+  "lng" decimal(9,6) [not null]
+  "open_hours_raw" text
+  "closed_days_raw" text
+  "hours" json
+  "source" varchar(12) [not null]
+  "source_ids" json [not null]
+  "source_written_at" date
+  "is_active" boolean [not null]
+}
+
+Table places_petpolicy {
+  "place_id" bigint [pk, not null]
+  "pet_allowed" boolean
+  "area" varchar(10)
+  "area_source" varchar(120) [not null]
+  "extra_fee" boolean
+  "raw_policy" text
+  "parse_status" varchar(8) [not null]
+  "conflict" boolean [not null]
+  "verified_at" date
+  "verified_channel" varchar(40)
+}
+
+Table places_supplyitem {
+  "id" bigint [pk, not null]
+  "code" varchar(20) [unique, not null]
+  "name" varchar(20) [not null]
+}
+
+Table places_placesupply {
+  "id" bigint [pk, not null]
+  "place_id" bigint [not null]
+  "item_id" bigint [not null]
+  indexes {
+    ("place_id", "item_id") [unique]
+  }
+}
+
+Table places_mfdsstore {
+  "id" bigint [pk, not null]
+  "name" varchar(100) [not null]
+  "upjong" varchar(20) [not null]
+  "region" varchar(10) [not null]
+  "address" varchar(200) [not null]
+  "match_status" varchar(10) [not null]
+  "license_no" varchar(40) [not null]
+  "upte" varchar(40) [not null]
+  "role" varchar(12) [not null]
+  "lat" decimal(9,6)
+  "lng" decimal(9,6)
+}
+
+Table courses_course {
+  "id" bigint [pk, not null]
+  "owner_id" bigint [not null]
+  "title" varchar(50) [not null]
+  "visit_date" date [not null]
+  "base_place_id" bigint [not null]
+  "radius_km" smallint [not null]
+  "include_unverified" boolean [not null]
+  "share_token" varchar(32) [unique]
+  "request_digest" varchar(64) [not null]
+  "request_key" varchar(80)
+  "created_at" datetime [not null]
+  "updated_at" datetime [not null]
+  indexes {
+    ("owner_id", "request_key") [unique]
+  }
+}
+
+Table courses_coursepreference {
+  "course_id" bigint [pk, not null]
+  "start_time" time [not null]
+  "preferences" json [not null]
+}
+
+Table courses_courseitem {
+  "id" bigint [pk, not null]
+  "course_id" bigint [not null]
+  "order" smallint [not null]
+  "slot" varchar(10) [not null]
+  "visit_time" time [not null]
+  "place_id" bigint [not null]
+  "area" varchar(10) [not null]
+  "status" varchar(8) [not null]
+  "score" smallint [not null]
+  "score_detail" json [not null]
+  "check_result" json [not null]
+  indexes {
+    ("course_id", "order") [unique]
+  }
+}
+
+Table courses_courseedit {
+  "id" bigint [pk, not null]
+  "item_id" bigint [not null]
+  "old_place_id" bigint [not null]
+  "new_place_id" bigint [not null]
+  "old_area" varchar(10) [not null]
+  "method" varchar(8) [not null]
+  "explain_source" varchar(10) [not null]
+  "explanation" text [not null]
+  "created_at" datetime [not null]
+}
+
+Table weather_weatherforecast {
+  "id" bigint [pk, not null]
+  "nx" smallint [not null]
+  "ny" smallint [not null]
+  "base_date" date [not null]
+  "base_time" time [not null]
+  "fcst_date" date [not null]
+  "fcst_time" time [not null]
+  "tmp" real [not null]
+  "pop" smallint [not null]
+  "pty" smallint [not null]
+  "sky" smallint [not null]
+  indexes {
+    ("nx", "ny", "base_date", "base_time", "fcst_date", "fcst_time") [unique]
+    ("nx", "ny", "fcst_date")
+  }
+}
+
+Table ai_rehearsalaccount {
+  "user_id" bigint [pk, not null]
+  "reset_at" datetime
+}
+
+Table ai_llmcalllog {
+  "id" bigint [pk, not null]
+  "purpose" varchar(20) [not null]
+  "model" varchar(120) [not null]
+  "input_tokens" integer [not null]
+  "output_tokens" integer [not null]
+  "latency_ms" integer [not null]
+  "ok" boolean [not null]
+  "course_id" bigint
+  "created_at" datetime [not null]
+}
+
+Table community_review {
+  "id" bigint [pk, not null]
+  "author_id" bigint
+  "content" text [not null]
+  "created_at" datetime [not null]
+  "course_id" bigint
+  "place_id" bigint [not null]
+  "visit_date" date [not null]
+  "dogs" json [not null]
+  "dog_count" smallint [not null]
+  "has_small" boolean [not null]
+  "has_medium" boolean [not null]
+  "has_large" boolean [not null]
+  "area_used" varchar(10) [not null]
+  "rating" smallint [not null]
+  "hidden" boolean [not null]
+  "updated_at" datetime [not null]
+}
+
+Table community_comment {
+  "id" bigint [pk, not null]
+  "author_id" bigint
+  "content" text [not null]
+  "created_at" datetime [not null]
+  "review_id" bigint [not null]
+}
+
+Table community_like {
+  "id" bigint [pk, not null]
+  "user_id" bigint [not null]
+  "review_id" bigint [not null]
+  "created_at" datetime [not null]
+  indexes {
+    ("user_id", "review_id") [unique]
+  }
+}
+
+Table community_report {
+  "id" bigint [pk, not null]
+  "user_id" bigint [not null]
+  "review_id" bigint [not null]
+  "created_at" datetime [not null]
+  "reason" varchar(300) [not null]
+  indexes {
+    ("user_id", "review_id") [unique]
+  }
+}
+
+Ref: dogs_dog.owner_id > accounts_user.id [delete: cascade]
+Ref: places_petpolicy.place_id - places_place.id [delete: cascade]
+Ref: places_placesupply.place_id > places_place.id [delete: cascade]
+Ref: places_placesupply.item_id > places_supplyitem.id [delete: cascade]
+Ref: courses_course.owner_id > accounts_user.id [delete: cascade]
+Ref: courses_course.base_place_id > places_place.id [delete: restrict]
+Ref: courses_coursepreference.course_id - courses_course.id [delete: cascade]
+Ref: courses_courseitem.course_id > courses_course.id [delete: cascade]
+Ref: courses_courseitem.place_id > places_place.id [delete: restrict]
+Ref: courses_courseedit.item_id > courses_courseitem.id [delete: cascade]
+Ref: courses_courseedit.old_place_id > places_place.id [delete: restrict]
+Ref: courses_courseedit.new_place_id > places_place.id [delete: restrict]
+Ref: ai_rehearsalaccount.user_id - accounts_user.id [delete: cascade]
+Ref: ai_llmcalllog.course_id > courses_course.id [delete: set null]
+Ref: community_review.author_id > accounts_user.id [delete: set null]
+Ref: community_review.course_id > courses_course.id [delete: set null]
+Ref: community_review.place_id > places_place.id [delete: restrict]
+Ref: community_comment.author_id > accounts_user.id [delete: set null]
+Ref: community_comment.review_id > community_review.id [delete: cascade]
+Ref: community_like.user_id > accounts_user.id [delete: cascade]
+Ref: community_like.review_id > community_review.id [delete: cascade]
+Ref: community_report.user_id > accounts_user.id [delete: cascade]
+Ref: community_report.review_id > community_review.id [delete: cascade]

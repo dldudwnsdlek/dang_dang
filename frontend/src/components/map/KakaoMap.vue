@@ -1,0 +1,271 @@
+<script>
+let loading
+function loadSdk() {
+  if (window.kakao?.maps?.Map) return Promise.resolve(window.kakao.maps)
+  if (loading) return loading
+  const key = import.meta.env.VITE_KAKAO_JS_KEY
+  if (!key) return Promise.reject(new Error('지도 키 없음'))
+  loading = new Promise((resolve, reject) => {
+    const script = document.createElement('script')
+    function failed() {
+      clearTimeout(timer)
+      script.onload = script.onerror = null
+      script.remove()
+      reject(new Error('지도 연결 실패'))
+    }
+    const timer = setTimeout(failed, 6000)
+    script.src =
+      'https://dapi.kakao.com/v2/maps/sdk.js?appkey=' + encodeURIComponent(key) + '&autoload=false'
+    script.onload = () => {
+      try {
+        if (!window.kakao?.maps?.load) return failed()
+        window.kakao.maps.load(() => {
+          if (!window.kakao?.maps?.Map) return failed()
+          clearTimeout(timer)
+          resolve(window.kakao.maps)
+        })
+      } catch {
+        failed()
+      }
+    }
+    script.onerror = failed
+    document.head.appendChild(script)
+  }).catch((e) => {
+    loading = null
+    throw e
+  })
+  return loading
+}
+</script>
+<script setup>
+import { distance } from '@/utils/trip'
+import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
+const props = defineProps({
+  markers: { type: Array, default: () => [] },
+  selected: Number,
+  course: Boolean,
+  home: Boolean,
+})
+const emit = defineEmits(['select'])
+const box = ref(null),
+  failed = ref(false),
+  connecting = ref(false)
+const configured = !!import.meta.env.VITE_KAKAO_JS_KEY
+const loadingMap = computed(() => !failed.value && connecting.value && configured)
+const valid = computed(() =>
+  props.markers.filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng)),
+)
+const legs = computed(() =>
+  props.course
+    ? valid.value.slice(1).flatMap((p, i) => {
+        const from = valid.value[i]
+        return p.leg_m == null ? [] : [{ id: p.id, from: from.order, to: p.order, meters: p.leg_m }]
+      })
+    : [],
+)
+let map, maps, ro
+const pins = new Map()
+const segments = new Map()
+// 최대 세 곳의 좌표와 연결선은 유지하고, 가까운 번호만 양옆으로 펼친다.
+function layoutCoursePins() {
+  if (!props.course || !map || !pins.size) return
+  const projection = map.getProjection()
+  const points = [...pins.values()]
+    .map(({ button, point }) => {
+      delete button.dataset.side
+      const { x, y } = projection.containerPointFromCoords(point)
+      return { button, x, y }
+    })
+    .sort((a, b) => a.x - b.x)
+  const near = (a, b, gap) => a !== b && Math.abs(a.x - b.x) < gap && Math.abs(a.y - b.y) < 40
+  let group = points.filter((a) => points.some((b) => near(a, b, 40)))
+  if (group.length < 2) return
+  if (points.some((a) => !group.includes(a) && group.some((b) => near(a, b, 64)))) group = points
+  const offset = group.length === 2 ? '24px' : '42px'
+  for (const [pin, side] of [
+    [group[0], 'left'],
+    [group.at(-1), 'right'],
+  ]) {
+    pin.button.dataset.side = side
+    pin.button.style.setProperty('--pin-offset', offset)
+  }
+}
+function clear() {
+  for (const { overlay } of pins.values()) overlay.setMap(null)
+  for (const line of segments.values()) line.setMap(null)
+  pins.clear()
+  segments.clear()
+}
+function syncSegments(points) {
+  const paths = new Map()
+  for (let i = 1; i < points.length; i++) {
+    const a = valid.value[i - 1],
+      b = valid.value[i]
+    const key = [a.id, a.lat, a.lng, b.id, b.lat, b.lng].join('/')
+    paths.set(key, [points[i - 1], points[i]])
+  }
+  for (const [key, line] of segments) {
+    if (paths.has(key)) continue
+    line.setMap(null)
+    segments.delete(key)
+  }
+  for (const [key, path] of paths) {
+    if (segments.has(key)) continue
+    segments.set(
+      key,
+      new maps.Polyline({
+        map,
+        path,
+        strokeColor: getComputedStyle(box.value).getPropertyValue('--accent').trim(),
+        strokeStyle: 'shortdash',
+        strokeWeight: 4,
+      }),
+    )
+  }
+}
+function draw(resize = false) {
+  if (!map) return
+  if (!props.course) clear()
+  let fit = resize || !pins.size
+  for (const [id, pin] of pins) {
+    const p = valid.value.find((m) => m.id === id)
+    if (
+      p &&
+      p.lat === pin.lat &&
+      p.lng === pin.lng &&
+      p.order === pin.order &&
+      p.name === pin.button.title
+    )
+      continue
+    pin.overlay.setMap(null)
+    pins.delete(id)
+  }
+  const bounds = new maps.LatLngBounds()
+  const points = valid.value.map((p, index) => {
+    const existing = pins.get(p.id)
+    const point = existing?.point ?? new maps.LatLng(p.lat, p.lng)
+    bounds.extend(point)
+    if (existing) return point
+    if (!fit && !map.getBounds().contain(point)) fit = true
+    const button = document.createElement('button')
+    button.className =
+      'pin ' +
+      (props.course ? 'number' : p.check?.status || '') +
+      (p.id === props.selected ? ' selected' : '')
+    button.textContent = p.order ?? index + 1
+    button.title = p.name
+    button.setAttribute('aria-pressed', String(p.id === props.selected))
+    button.setAttribute('aria-label', p.name)
+    button.onclick = () => emit('select', p.id)
+    const overlay = new maps.CustomOverlay({
+      content: button,
+      map,
+      position: point,
+      zIndex: p.id === props.selected ? 5 : 2,
+    })
+    pins.set(p.id, { button, point, overlay, lat: p.lat, lng: p.lng, order: p.order })
+    return point
+  })
+  if (props.course) syncSegments(points)
+  const pad = props.course ? 64 : 48
+  if (fit && points.length > 1) map.setBounds(bounds, 48, pad, 48, pad)
+  else if (fit && points.length) map.setCenter(points[0])
+  layoutCoursePins()
+}
+async function connect() {
+  if (connecting.value) return
+  connecting.value = true
+  try {
+    maps = await loadSdk()
+    if (!box.value) return
+    map = new maps.Map(box.value, { center: new maps.LatLng(37.5665, 126.978), level: 5 })
+    draw()
+    if (props.course) maps.event.addListener(map, 'idle', layoutCoursePins)
+    ro = new ResizeObserver(() => {
+      map.relayout()
+      draw(true)
+    })
+    ro.observe(box.value)
+    failed.value = false
+  } catch {
+    ro?.disconnect()
+    map = null
+    clear()
+    failed.value = true
+  } finally {
+    connecting.value = false
+  }
+}
+onMounted(connect)
+watch(valid, () => draw())
+watch(
+  () => props.selected,
+  (id) => {
+    for (const [key, { button, point, overlay }] of pins) {
+      const active = key === id
+      if (active === button.classList.contains('selected')) continue
+      button.classList.toggle('selected', active)
+      button.setAttribute('aria-pressed', String(active))
+      overlay.setZIndex(active ? 5 : 2)
+      if (active && !map.getBounds().contain(point)) map.setCenter(point)
+    }
+  },
+)
+onBeforeUnmount(() => {
+  ro?.disconnect()
+  if (map && props.course) maps.event.removeListener(map, 'idle', layoutCoursePins)
+  clear()
+})
+</script>
+<template>
+  <div class="map" :class="{ scenic: home }">
+    <div class="map-surface">
+      <div ref="box" :aria-hidden="failed" class="map-canvas" aria-label="카카오 지도"></div>
+      <p :class="loadingMap ? 'map-label' : 'sr-only'" role="status">
+        {{ loadingMap ? '지도를 연결하고 있어요.' : '' }}
+      </p>
+      <div :class="failed ? 'map-fallback' : 'sr-only'">
+        <div class="actions" :class="home && failed ? 'map-label' : 'between'">
+          <p class="fine" role="status">
+            <template v-if="failed">
+              {{ configured ? '지도를 불러오지 못했어요.' : '지도 연결 전' }} ·
+              {{ home ? '추천 목록을 이용해 주세요' : '목록에서 장소를 선택하세요.' }}
+            </template>
+          </p>
+          <button
+            v-if="failed && configured"
+            type="button"
+            class="link retry-sdk"
+            :disabled="connecting"
+            @click="connect"
+          >
+            {{ connecting ? '연결 중…' : '지도 다시 연결' }}
+          </button>
+        </div>
+        <div v-if="failed && !home" class="map-index">
+          <button
+            v-for="(p, i) in valid"
+            :key="p.id"
+            :aria-pressed="selected === p.id"
+            @click="emit('select', p.id)"
+          >
+            <span class="pin" :class="course ? 'number' : p.check?.status">{{
+              p.order ?? i + 1
+            }}</span><span
+              >{{ p.name
+              }}<small class="fine" v-if="p.leg_m != null">
+                · 직선 {{ distance(p.leg_m) }}</small
+              ></span
+            >
+          </button>
+        </div>
+      </div>
+    </div>
+    <div v-if="legs.length && !failed" class="map-legs" role="group" aria-label="구간별 직선거리">
+      <span v-for="leg in legs" :key="leg.id" class="map-distance">
+        <strong>{{ leg.from }} → {{ leg.to }}</strong> 직선 {{ distance(leg.meters) }}
+      </span>
+    </div>
+    <slot name="selection" />
+  </div>
+</template>

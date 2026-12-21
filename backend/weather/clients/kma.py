@@ -1,0 +1,40 @@
+from urllib.parse import unquote
+
+import requests
+from django.conf import settings
+
+
+class PublicationPending(ValueError):
+    """기상청 응답 03. 해당 발표 자료가 아직 없다."""
+
+
+def fetch(nx, ny, base, *, timeout=3):
+    response = requests.get(
+        "https://apis.data.go.kr/1360000/VilageFcstInfoService_2.0/getVilageFcst",
+        params={
+            "serviceKey": unquote(settings.KMA_SERVICE_KEY.strip()),
+            "numOfRows": 1500,
+            "pageNo": 1,
+            "dataType": "JSON",
+            "nx": nx,
+            "ny": ny,
+            "base_date": base.strftime("%Y%m%d"),
+            "base_time": base.strftime("%H%M"),
+        },
+        timeout=timeout,
+    )
+    response.raise_for_status()
+    data = response.json()["response"]
+    code = str(data["header"]["resultCode"])
+    if code == "03":
+        raise PublicationPending()
+    if code != "00":
+        raise ValueError(
+            f"기상청 응답 오류 {code if code.isdecimal() and len(code)<=5 else '미상'}"
+        )
+    rows = data["body"]["items"]["item"]
+    if isinstance(rows, dict):
+        rows = [rows]
+    if not isinstance(rows, list):
+        raise ValueError("기상청 응답 형식 오류")
+    return rows

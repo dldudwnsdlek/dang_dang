@@ -1,0 +1,3 @@
+# 줄 끝을 LF로 고정해요. 윈도우에서 훅(.githooks)이 CRLF로 저장되면 실행이 깨져요.
+.githooks/* text eol=lf
+*.sh text eol=lf

@@ -1,0 +1,24 @@
+# 비밀 값과 큰 파일은 절대 올리지 않아요
+.env
+*.env
+!.env.example
+*.sqlite3
+backend/data/raw/
+node_modules/
+__pycache__/
+*.pyc
+venv/
+.venv/
+dist/
+.pytest_cache/
+.DS_Store
+.saved_tokens.json
+
+# 개발 환경과 원본 참고 자료
+.env.*
+!.env.example
+*.sqlite3-*
+*.log
+output/
+*실행가이드_원본/
+*실행가이드_원본/
