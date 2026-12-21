@@ -36,7 +36,7 @@ watch(
         >첫 후기 쓰기 →</RouterLink
       >
     </p>
-    <div v-else-if="list" :class="placeId ? 'stack' : 'suggestions'">
+    <div v-else-if="list" :class="placeId ? 'stack' : 'suggestions recent-list'">
       <ReviewCard v-for="r in list" :key="r.id" :review="r" />
     </div>
   </section>

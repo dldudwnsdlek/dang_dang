@@ -2,19 +2,38 @@
 import WeatherStrip from '@/components/WeatherStrip.vue'
 import RecentReviews from '@/components/reviews/RecentReviews.vue'
 import { forecast } from '@/api/weather'
-import { computed, ref, watch, onBeforeUnmount } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, nextTick, ref, watch, onBeforeUnmount } from 'vue'
 import { placesApi } from '@/api/places'
 import { courseTimes, useCourseStore } from '@/stores/course'
 import { useTripStore } from '@/stores/trip'
+import { useAuthStore } from '@/stores/auth'
+import { useDogsStore } from '@/stores/dogs'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import PlaceInfo from '@/components/common/PlaceInfo.vue'
+import PlacePhoto from '@/components/common/PlacePhoto.vue'
 import TripFilterBar from '@/components/TripFilterBar.vue'
+import CourseSlot from '@/components/CourseSlot.vue'
 import KakaoMap from '@/components/map/KakaoMap.vue'
 import { messageOf } from '@/utils/errors'
+import { josa } from '@/utils/josa'
+import { kinds } from '@/utils/trip'
 const trip = useTripStore(),
   course = useCourseStore(),
-  router = useRouter()
+  auth = useAuthStore(),
+  dogs = useDogsStore()
+// 제목의 '댕댕이'는 등록한 강아지 이름으로 바꾼다. 네 마리부터는 한 줄에 들어가게 줄여 쓴다.
+watch(
+  () => auth.isLoggedIn,
+  (loggedIn) => loggedIn && dogs.load().catch(() => {}),
+  { immediate: true },
+)
+const companions = computed(() => {
+  const names = auth.isLoggedIn ? dogs.list.map((dog) => dog.name).filter(Boolean) : []
+  if (!names.length) return '댕댕이'
+  if (names.length > 3) return `${names.slice(0, 3).join(', ')} 외 ${names.length - 3}마리`
+  return names.join(', ')
+})
+const headline = computed(() => `오늘 ${josa(companions.value, '와')} 함께 어디로 떠나볼까요?`)
 const demo = ref(null),
   practice = ref(null),
   picked = ref(null)
@@ -29,7 +48,7 @@ const markers = computed(() =>
 )
 function fillDemo({ base, form }) {
   trip.form = { ...form, tags: [...form.tags] }
-  picked.value = { ...base, day: form.visit_date, time: form.start_time }
+  picked.value = { ...base, region: form.region, day: form.visit_date, time: form.start_time }
   course.error = ''
 }
 watch(
@@ -43,7 +62,7 @@ watch(
   ([region, area, include, date, time]) => {
     if (
       picked.value &&
-      (region !== '서울 ' + picked.value.sigungu ||
+      (region !== picked.value.region ||
         area !== 'any' ||
         !include ||
         date !== picked.value.day ||
@@ -119,20 +138,40 @@ watch(
     }
   },
 )
+// 처음 홈에는 지도를 두지 않는다. 추천을 받은 뒤에만 아래에 일정과 지도를 펼친다.
+const shown = ref(false),
+  selected = ref(),
+  resultHeading = ref(null)
+const slotKinds = [kinds.attraction, kinds.restaurant, kinds.cafe]
+const plan = computed(() => (shown.value ? course.draft?.result : null))
+const planDate = computed(() => course.draft?.params.visit_date)
+const resultVisible = computed(() => !!plan.value || course.waitingTimes.length > 0)
+const resultMarkers = computed(
+  () => plan.value?.items.map((i) => ({ ...i.place, order: i.order, leg_m: i.leg_m })) ?? [],
+)
+function select(placeId) {
+  selected.value = placeId
+  document.getElementById('slot-' + placeId)?.scrollIntoView?.({ block: 'nearest' })
+}
 async function generate(place = picked.value) {
   if (course.busy || course.saving) return
-  await course.recommend(trip.form, place, {
-    showSlots: true,
-    onReady: () => router.push('/courses/new'),
-  })
+  if (!(await course.recommend(trip.form, place, { showSlots: true }))) return
+  selected.value = undefined
+  shown.value = true
+  await nextTick()
+  resultHeading.value?.focus()
 }
-onBeforeUnmount(course.cancel)
+onBeforeUnmount(() => {
+  course.cancel()
+  // 나중에 댕댕 코스 화면을 열 때 홈에서 보여 준 전환을 반복하지 않는다.
+  course.newPreview = null
+})
 </script>
 <template>
-  <section class="hero">
+  <section class="home-hero">
+    <h1 class="home-title" :style="{ '--chars': headline.length }">{{ headline }}</h1>
+    <p class="sub">수도권에서 방문 시간과 동반 구역에 맞는 일정을 찾아보세요.</p>
     <div class="hero-form">
-      <h1>우리 강아지와 <em>어디 갈까요?</em></h1>
-      <p class="sub">방문 시간과 동반 구역에 맞춰 서울 나들이를 계획해 보세요.</p>
       <div :class="{ 'demo-tools': demo || practice }">
         <div v-if="demo || practice" class="actions between">
           <strong>시연용 예보</strong>
@@ -165,24 +204,78 @@ onBeforeUnmount(course.cancel)
           </template>
         </p>
       </div>
-      <TripFilterBar @generate="generate" />
+      <TripFilterBar :preview="false" @generate="generate" />
     </div>
-    <KakaoMap
-      :markers="markers"
-      :selected="picked?.id"
-      home
-      @select="(id) => generate(markers.find((p) => p.id === id))"
-    />
+  </section>
+  <section v-if="resultVisible" class="home-result section" aria-labelledby="home-result-title">
+    <div class="actions between home-result-head">
+      <div>
+        <h2 id="home-result-title" ref="resultHeading" tabindex="-1">추천 일정</h2>
+        <p v-if="plan" class="fine">
+          {{ planDate }} · {{ plan.region }} · 반경 {{ plan.radius_km }}km
+        </p>
+      </div>
+      <RouterLink v-if="plan" class="primary" to="/courses/new">자세히 보고 저장하기</RouterLink>
+    </div>
+    <div class="columns">
+      <div
+        class="stack home-result-list"
+        :class="{
+          refreshing: plan && course.busy,
+          'recommendation-reveal': plan && course.newPreview?.reveal,
+        }"
+        :aria-busy="course.busy"
+      >
+        <ol
+          v-if="!plan"
+          class="recommendation-slots stacked"
+          aria-label="예정 시각과 장소 종류"
+          aria-busy="true"
+        >
+          <li v-for="(time, index) in course.waitingTimes" :key="time">
+            <time>{{ time }}</time> {{ slotKinds[index] }}
+            <span class="place-name"><span></span></span>
+          </li>
+        </ol>
+        <template v-else>
+          <div class="note">
+            <strong>{{ plan.source === 'llm' ? 'AI 추천' : '조건별 점수순 추천' }}</strong>
+            {{ plan.reason }}
+          </div>
+          <WeatherStrip
+            :times="plan.items.map((i) => i.time)"
+            :labels="plan.items.map((i) => kinds[i.place.kind])"
+            :place="plan.base_place.name"
+            :weather="plan.weather"
+          />
+          <p v-for="n in plan.notices" :key="n.code" class="warn">{{ n.text }}</p>
+          <CourseSlot
+            v-for="i in plan.items"
+            :key="i.order"
+            :item="i"
+            :day="planDate"
+            :selected="selected === i.place.id"
+            @select="select(i.place.id)"
+          />
+        </template>
+      </div>
+      <aside class="stack">
+        <KakaoMap :markers="resultMarkers" :selected="selected" course @select="select" />
+      </aside>
+    </div>
   </section>
   <WeatherStrip
     class="strip"
-    v-if="forecastPlace && !loading && !error"
+    v-if="!resultVisible && forecastPlace && !loading && !error"
     :place="forecastPlace.name"
     :times="times"
+    :labels="slotKinds"
     :busy="fetching"
     :weather="weather"
   />
-  <RouterLink v-if="course.draft" class="link" to="/courses/new">이전 초안 보기 →</RouterLink>
+  <RouterLink v-if="course.draft && !resultVisible" class="link" to="/courses/new"
+    >이전 초안 보기 →</RouterLink
+  >
   <section class="section">
     <div class="actions between">
       <h2>이번 주 추천 여행지</h2>
@@ -203,11 +296,12 @@ onBeforeUnmount(course.cancel)
         :disabled="loading || course.busy"
         @click="generate(p)"
       >
+        <PlacePhoto :place="p" />
         <div class="actions between">
           <span class="place-label">{{ i + 1 }} · {{ p.sigungu }} {{ p.tags?.[0] }}</span
           ><StatusBadge :status="p.check?.status ?? 'check'" />
         </div>
-        <h3>{{ p.name }} <span aria-hidden="true">↗</span></h3>
+        <h3>{{ p.name }}</h3>
         <PlaceInfo :place="p" :check="p.check" />
       </button>
     </div>

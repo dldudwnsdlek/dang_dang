@@ -3,6 +3,8 @@ import { computed, ref, watch } from 'vue'
 const props = defineProps({
   weather: Object,
   times: Array,
+  // 시각마다 들를 장소 종류(여행지·식당·카페). 없으면 시각만 보여 준다.
+  labels: { type: Array, default: () => [] },
   place: String,
   busy: Boolean,
   animateChanges: Boolean,
@@ -19,10 +21,39 @@ watch(
   { immediate: true },
 )
 const hours = computed(() =>
-  (props.times ?? []).map((time) => {
+  (props.times ?? []).map((time, index) => {
     const weather = props.weather?.hours?.find((h) => h.time.slice(0, 2) === time.slice(0, 2))
-    return { time, weather, label: weather && condition(weather) }
+    return {
+      time,
+      kind: props.labels[index],
+      weather,
+      label: weather && condition(weather),
+      indoor: weather ? indoorReason(weather) : '',
+    }
   }),
+)
+// 서버 추천 규칙(WEATHER_RULES)과 같은 기준: 강수형태, 강수확률 60% 이상, 0℃ 이하
+function indoorReason(w) {
+  if (w.pty) return condition(w) + ' 예보'
+  if (w.pop >= 60) return '강수확률 ' + w.pop + '%'
+  if (w.tmp <= 0) return '기온 ' + w.tmp + '℃'
+  return ''
+}
+const known = computed(() => hours.value.filter((h) => h.weather).map((h) => h.weather))
+const range = computed(() => {
+  if (!known.value.length) return ''
+  const temps = known.value.map((w) => w.tmp)
+  const low = Math.min(...temps),
+    high = Math.max(...temps)
+  const pop = Math.max(...known.value.map((w) => w.pop))
+  return `기온 ${low === high ? low : low + '~' + high}℃ · 강수확률 최고 ${pop}%`
+})
+const alerts = computed(() => hours.value.filter((h) => h.indoor))
+const advice = computed(() =>
+  alerts.value.length
+    ? alerts.value.map((h) => `${h.time} ${h.indoor}`).join(', ') +
+      '예요. 이 시각에는 실내 동반 장소를 우선해요.'
+    : '방문 시각에 비·눈 예보가 없고 영하로 내려가지 않아요.',
 )
 function condition(w) {
   if (w.pty) return { 1: '비', 2: '비·눈', 3: '눈', 4: '소나기' }[w.pty] || '강수'
@@ -34,7 +65,7 @@ function useMotion() {
 </script>
 <template>
   <section class="forecast" aria-label="시간대별 예보" :aria-busy="busy">
-    <div class="actions between">
+    <div class="actions between forecast-head">
       <strong>{{ place }} · 방문 예보</strong>
       <span class="fine" v-if="weather?.available"
         >{{ weather.source }} {{ weather.base }}
@@ -52,13 +83,25 @@ function useMotion() {
       }}
       날씨를 제외하고 추천해요.
     </p>
+    <p
+      v-if="weather?.available && known.length"
+      class="forecast-summary"
+      :class="{ alert: alerts.length }"
+    >
+      <span class="forecast-range">{{ range }}</span>
+      {{ advice }}
+    </p>
     <div :class="weather?.available ? 'hours' : 'sr-only'" aria-live="polite">
       <div
-        v-for="{ time, weather: w, label } in weather?.available ? hours : []"
+        v-for="{ time, kind, weather: w, label, indoor } in weather?.available ? hours : []"
         :key="time"
-        :class="{ wet: w && (w.pty || w.pop >= 60 || w.tmp <= 0) }"
+        :class="{ wet: !!indoor }"
       >
-        <strong>{{ time }}</strong>
+        <div class="hour-head">
+          <strong>{{ time }}</strong>
+          <span v-if="kind" class="hour-kind">{{ kind }}</span>
+          <span v-if="indoor" class="hour-flag">실내 우선</span>
+        </div>
         <template v-if="w">
           <span class="condition">
             <span class="weather-symbol">
@@ -67,11 +110,11 @@ function useMotion() {
                   :key="label"
                   aria-hidden="true"
                   viewBox="0 0 24 24"
-                  width="20"
-                  height="20"
+                  width="26"
+                  height="26"
                   fill="none"
                   stroke="currentColor"
-                  stroke-width="1.8"
+                  stroke-width="1.7"
                   stroke-linecap="round"
                   stroke-linejoin="round"
                 >
@@ -95,9 +138,14 @@ function useMotion() {
                 </svg>
               </Transition>
             </span>
-            {{ label }} {{ w.tmp }}℃
+            <span class="condition-text"
+              >{{ label }} <span class="temp">{{ w.tmp }}℃</span></span
+            >
           </span>
-          <span class="pop">강수 {{ w.pop }}%</span>
+          <span class="pop"
+            >강수 {{ w.pop }}%<span class="pop-bar" aria-hidden="true"
+              ><span :style="{ width: w.pop + '%' }"></span></span
+          ></span>
           <small v-if="w.base && w.base !== weather.base" class="hour-source"
             >{{ w.base }} 발표</small
           >

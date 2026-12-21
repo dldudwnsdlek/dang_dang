@@ -72,6 +72,83 @@ it('회원 전용 주소에서 로그인 후 복귀할 경로를 보관한다', 
 it('로그인 리다이렉트에 역슬래시를 허용하지 않는다', () => {
   expect(safeNext('/\\example.org')).toBe('/')
 })
+
+it.each(['경기 수원시', '인천 중구'])('홈에서 %s 추천을 요청한다', async (region) => {
+  await visit('/')
+  expect(wrapper.find('.map').exists()).toBe(false)
+  const adapter = vi.fn(http.defaults.adapter)
+  http.defaults.adapter = adapter
+  const form = wrapper.get('form.trip')
+  await form.get('select').setValue(region)
+  await form.trigger('submit')
+  await flushPromises()
+  const request = adapter.mock.calls.find(([config]) => config.url === '/courses/recommendations/')
+  expect(JSON.parse(request[0].data).region).toBe(region)
+  await vi.waitFor(() => expect(wrapper.find('.home-result .slot').exists()).toBe(true))
+  expect(router.currentRoute.value.path).toBe('/')
+  expect(wrapper.find('.home-result .map').exists()).toBe(true)
+})
+
+it('상단바 맨 앞에 홈 탭을, 로그인 옆에 회원가입을 둔다', async () => {
+  await visit('/places')
+  expect(wrapper.findAll('nav a').map((a) => a.text())).toEqual([
+    '홈',
+    '장소 찾기',
+    '댕댕 코스',
+    '방문 후기',
+    '내 코스',
+  ])
+  const actions = wrapper.findAll('.user-actions a')
+  expect(actions.map((a) => a.text())).toEqual(['로그인', '회원가입'])
+  expect(actions[1].attributes('href')).toContain('/signup?next=')
+  expect(actions[1].attributes('href')).toContain('places')
+})
+
+it('홈 제목은 등록한 강아지 이름을 쉼표로 잇고 받침에 맞춰 조사를 고른다', async () => {
+  await visit('/')
+  expect(wrapper.get('h1').text()).toBe('오늘 댕댕이와 함께 어디로 떠나볼까요?')
+  const adapter = http.defaults.adapter
+  http.defaults.adapter = async (config) =>
+    config.url === '/dogs/'
+      ? {
+          config,
+          status: 200,
+          data: {
+            results: [
+              { id: 1, name: '코코', weight_kg: '4.0', size_class: 'small' },
+              { id: 2, name: '보름', weight_kg: '12.0', size_class: 'medium' },
+            ],
+          },
+        }
+      : adapter(config)
+  const { useAuthStore } = await import('@/stores/auth')
+  useAuthStore().accessToken = 'A'
+  await flushPromises()
+  expect(wrapper.get('h1').text()).toBe('오늘 코코, 보름과 함께 어디로 떠나볼까요?')
+})
+
+it('보내기는 요청을 적었을 때만 작동하고 적은 요청을 함께 보낸다', async () => {
+  await visit('/', document.body)
+  const adapter = vi.fn(http.defaults.adapter)
+  http.defaults.adapter = adapter
+  const send = wrapper.get('button.send')
+  const field = wrapper.get('input[name=message]')
+  expect(send.attributes('aria-disabled')).toBe('true')
+  await send.trigger('click')
+  await flushPromises()
+  const recommended = () =>
+    adapter.mock.calls.filter(([config]) => config.url === '/courses/recommendations/')
+  expect(recommended()).toHaveLength(0)
+  expect(document.activeElement === field.element).toBe(true)
+  await field.setValue('비 오면 실내 카페로 가고 싶어요')
+  expect(send.attributes('aria-disabled')).toBe('false')
+  await send.trigger('click')
+  await flushPromises()
+  expect(recommended()).toHaveLength(1)
+  expect(JSON.parse(recommended()[0][0].data).message).toBe('비 오면 실내 카페로 가고 싶어요')
+  await vi.waitFor(() => expect(wrapper.find('.home-result .slot').exists()).toBe(true))
+})
+
 async function openReview({ liked = false, owner = false, member = true } = {}) {
   await visit('/', document.body)
   const { useAuthStore } = await import('@/stores/auth')
@@ -230,7 +307,7 @@ async function startRecommendation(path) {
   return { reply, status }
 }
 
-it.each(['/', '/courses/new'])(
+it.each(['/courses/new'])(
   '%s의 느린 추천은 요청 시각을 유지하고 식당이 없으면 빈칸을 지운다',
   async (path) => {
     const { reply, status } = await startRecommendation(path)
@@ -277,33 +354,68 @@ it.each(['/', '/courses/new'])(
   },
 )
 
-it('하루 코스 화면이 늦게 열리면 홈의 대기 칸에 실제 응답만 표시하고 중복 요청을 막는다', async () => {
-  const { reply } = await startRecommendation('/')
-  const navigation = Promise.withResolvers()
-  router.beforeEach(() => navigation.promise)
-  await vi.advanceTimersByTimeAsync(401)
-  const list = wrapper.get('.recommendation-slots').element
-  const notice = { code: 'NO_RESTAURANT', text: '조건에 맞는 식당이 없어요.' }
-  reply.resolve({ status: 200, data: { ...draft, notices: [notice] } })
+it('홈의 느린 추천은 아래 결과 영역에 대기 칸을 그린 뒤 같은 화면에 일정과 지도를 펼친다', async () => {
+  const { reply, status } = await startRecommendation('/')
+  expect(wrapper.find('.map').exists()).toBe(false)
+  await vi.advanceTimersByTimeAsync(399)
+  expect(wrapper.find('.recommendation-slots').exists()).toBe(false)
+  expect(status.textContent).toBe('')
+  await wrapper.get('.trip input[type=time]').setValue('11:10')
+  await vi.advanceTimersByTimeAsync(2)
+  expect(status.textContent).toContain('조건을 확인하고 있어요')
+  expect(wrapper.get('.cta').text()).toContain('조건을 확인하고 있어요')
+  expect(wrapper.find('form.trip .recommendation-slots').exists()).toBe(false)
+  expect(wrapper.findAll('.home-result .recommendation-slots li').map((el) => el.text())).toEqual([
+    '09:35 여행지',
+    '11:35 식당',
+    '13:35 카페',
+  ])
+  const cafe = {
+    ...draft.items[0],
+    order: 3,
+    time: '13:35',
+    place: { ...place, id: 8, kind: 'cafe', name: '새 카페' },
+  }
+  reply.resolve({
+    status: 200,
+    data: {
+      ...draft,
+      items: [{ ...draft.items[0], time: '09:35' }, cafe],
+      notices: [{ code: 'NO_RESTAURANT', text: '조건에 맞는 식당이 없어요.' }],
+    },
+  })
   await flushPromises()
-  expect(wrapper.get('.recommendation-slots').element).toBe(list)
-  expect(wrapper.findAll('.recommendation-slots li')).toHaveLength(1)
-  expect(list.textContent).toContain(place.name)
-  expect(list.textContent).toContain('10:00')
-  expect(wrapper.get('form.trip').text()).toContain(notice.text)
-  expect(wrapper.get('.cta').attributes('aria-disabled')).toBe('true')
-  expect(wrapper.get('.cta').text()).not.toContain('조건을 확인하고 있어요')
-  await wrapper.get('.place-name span').trigger('transitionend')
-  expect(list.textContent).toContain(place.name)
+  vi.useRealTimers()
+  await vi.waitFor(() => expect(wrapper.findAll('.home-result .slot')).toHaveLength(2))
+  expect(router.currentRoute.value.path).toBe('/')
+  expect(wrapper.find('.recommendation-slots').exists()).toBe(false)
+  expect(wrapper.findAll('.recommendation-reveal .slot')).toHaveLength(2)
+  expect(wrapper.find('.home-result .map').exists()).toBe(true)
+  expect(document.activeElement === wrapper.get('#home-result-title').element).toBe(true)
+  expect(wrapper.findAll('.home-result .slot .pin').map((node) => node.text())).toEqual(['1', '3'])
+  expect(wrapper.text()).toContain('조건에 맞는 식당이 없어요.')
+  expect(status.textContent).toBe('')
+  await wrapper.get('.home-result a.primary').trigger('click')
+  await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/courses/new'))
+  await flushPromises()
+  expect(wrapper.findAll('.slot')).toHaveLength(2)
+  expect(wrapper.find('.recommendation-reveal').exists()).toBe(false)
+})
+
+it('홈 추천을 기다리는 동안 보내기와 추천 버튼은 같은 요청을 다시 보내지 않는다', async () => {
+  const { reply } = await startRecommendation('/')
   const adapter = vi.fn()
   http.defaults.adapter = adapter
+  await wrapper.get('input[name=message]').setValue('실내 카페를 넣어 주세요')
+  expect(wrapper.get('button.send').attributes('aria-disabled')).toBe('true')
+  expect(wrapper.get('.cta').attributes('aria-disabled')).toBe('true')
+  await wrapper.get('button.send').trigger('click')
   await wrapper.get('form.trip').trigger('submit')
   await flushPromises()
   expect(adapter).not.toHaveBeenCalled()
-  navigation.resolve()
+  reply.resolve({ status: 200, data: draft })
   await flushPromises()
-  expect(wrapper.get('.slot h3').text()).toContain(place.name)
-  expect(wrapper.find('.recommendation-reveal').exists()).toBe(false)
+  expect(wrapper.get('.home-result .slot h3').text()).toContain(place.name)
 })
 
 it('빠른 추천에는 대기 표시와 결과 전환이 남지 않는다', async () => {
@@ -351,7 +463,7 @@ it('요청 중 홈을 떠나면 늦은 결과와 대기 타이머가 새 코스�
 it.each([201, 200])(
   '저장 응답 %i 후 상세 제목으로 이동하고 신규 저장에만 체크와 토스트를 표시한다',
   async (status) => {
-    await visit('/', document.body)
+    await visit('/courses/new', document.body)
     const { useAuthStore } = await import('@/stores/auth')
     useAuthStore().accessToken = 'A'
     await wrapper.get('form.trip').trigger('submit')
@@ -384,6 +496,8 @@ it('로그인 복귀와 새로고침 후에도 초안과 이름을 유지한 채
   expect(wrapper.text()).toContain('느티공원')
   await wrapper.get('form').trigger('submit')
   await flushPromises()
+  await vi.waitFor(() => expect(wrapper.find('.home-result a.primary').exists()).toBe(true))
+  await wrapper.get('.home-result a.primary').trigger('click')
   await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/courses/new'))
   await wrapper.get('input[name="title"]').setValue('토요일')
   await wrapper.get('form.save').trigger('submit')
@@ -447,6 +561,39 @@ it('가입 양식은 로그인 후 돌아갈 주소를 보존한다', async () =
   await visit('/signup?next=/dogs')
   expect(wrapper.find('input[name=nickname]').exists()).toBe(true)
   expect(wrapper.get('main a[href^="/login"]').attributes('href')).toContain('next=')
+})
+it('가입할 때 이름과 몸무게를 모두 적은 강아지만 등록하고 홈 제목에 이름을 쓴다', async () => {
+  await visit('/signup?next=/')
+  expect(wrapper.find('.auth-visual, .place-photo').exists()).toBe(false)
+  const created = []
+  const adapter = http.defaults.adapter
+  http.defaults.adapter = async (config) => {
+    if (config.url === '/auth/signup/') return { config, status: 201, data: {} }
+    if (config.url === '/dogs/' && config.method === 'post') {
+      created.push(JSON.parse(config.data))
+      return { config, status: 201, data: {} }
+    }
+    if (config.url === '/dogs/') {
+      const results = created.map((dog, i) => ({ id: i + 1, ...dog, size_class: 'small' }))
+      return { config, status: 200, data: { results } }
+    }
+    return adapter(config)
+  }
+  await wrapper.get('input[type=email]').setValue('new@example.org')
+  await wrapper.get('input[name=nickname]').setValue('보호자')
+  await wrapper.get('input[type=password]').setValue('validpassword')
+  await wrapper.get('input[name=dog-name-0]').setValue('코코')
+  await wrapper.get('input[name=dog-weight-0]').setValue('4.5')
+  expect(wrapper.get('.signup-dog .size-hint').text()).toBe('소형견')
+  await wrapper.get('button.add-dog').trigger('click')
+  await wrapper.get('input[name=dog-name-1]').setValue('초코')
+  await wrapper.get('form').trigger('submit')
+  await flushPromises()
+  await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/'))
+  expect(created).toEqual([{ name: '코코', weight_kg: 4.5, breed: '', profile: {} }])
+  await vi.waitFor(() =>
+    expect(wrapper.get('h1').text()).toBe('오늘 코코와 함께 어디로 떠나볼까요?'),
+  )
 })
 it('강아지 편집 주소에 등록 정보를 채운다', async () => {
   localStorage.setItem('refresh', 'R')

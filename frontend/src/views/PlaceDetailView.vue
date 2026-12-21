@@ -5,12 +5,13 @@ import { useRoute, useRouter } from 'vue-router'
 import { placesApi } from '@/api/places'
 import { useTripStore } from '@/stores/trip'
 import { useCourseStore } from '@/stores/course'
-import { areas, kinds, today } from '@/utils/trip'
+import { areas, districts, kinds, regionForPlace, today } from '@/utils/trip'
 import { messageOf } from '@/utils/errors'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import PlaceInfo from '@/components/common/PlaceInfo.vue'
 import KakaoMap from '@/components/map/KakaoMap.vue'
 import PlaceCard from '@/components/PlaceCard.vue'
+import PlacePhoto from '@/components/common/PlacePhoto.vue'
 const route = useRoute(),
   router = useRouter(),
   course = useCourseStore(),
@@ -58,7 +59,7 @@ async function copyInquiry() {
 const includeOld = ref(false)
 async function start() {
   Object.assign(trip.form, {
-    region: '서울 ' + place.value.sigungu,
+    region: regionForPlace(place.value),
     visit_date: params.date,
     start_time: params.time,
     area: params.area,
@@ -76,6 +77,7 @@ onBeforeUnmount(course.cancel)
   <p v-if="error" class="error" role="alert">{{ error }}</p>
   <div class="columns" v-if="place">
     <div class="stack">
+      <PlacePhoto :place="place" size="banner" />
       <div class="heading">
         <span class="place-label"
           >{{ kinds[place.kind] }} · {{ place.sido }} {{ place.sigungu }}</span
@@ -140,19 +142,19 @@ onBeforeUnmount(course.cancel)
     </div>
     <aside class="stack">
       <KakaoMap :markers="[place]" :selected="place.id" />
-      <template v-if="place.sido === '서울' && place.kind === 'attraction'">
+      <template v-if="districts[place.sido] && place.kind === 'attraction'">
         <label class="inline" v-if="place.check.reasons.some((r) => r.code === 'STALE_DATA')">
           <input type="checkbox" v-model="includeOld" />오래된 자료도 포함
         </label>
         <button class="primary" :disabled="course.busy" @click="start">
-          이 여행지에서 하루 코스 시작
+          이 여행지에서 댕댕 코스 시작
         </button>
         <p v-if="openForm" class="error">
           {{ course.error }} <RouterLink class="link" to="/">조건 다시 고르기</RouterLink>
         </p>
       </template>
       <p v-else class="note">
-        하루 코스는 서울의 여행지에서 시작할 수 있어요.
+        서울·경기·인천의 여행지에서 댕댕 코스를 시작할 수 있어요.
         <RouterLink to="/" class="link">코스 계획하기</RouterLink>
       </p>
       <RecentReviews :place-id="id" />

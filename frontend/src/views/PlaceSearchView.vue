@@ -95,16 +95,16 @@ function reset() {
       <label
         >지역<select v-model="form.sido" @change="form.sigungu = ''">
           <option value="">수도권 전체</option>
-          <option v-for="s in ['서울', '경기', '인천']" :key="s">{{ s }}</option>
+          <option v-for="s in Object.keys(districts)" :key="s">{{ s }}</option>
         </select></label
       >
       <label
         >시·군·구<input
           v-model.trim="form.sigungu"
           list="districts"
-          placeholder="예시 · 성동구"
-        /><datalist v-if="form.sido === '서울'" id="districts">
-          <option v-for="d in districts" :key="d">{{ d }}</option>
+          placeholder="예시 · 수원시"
+        /><datalist v-if="districts[form.sido]" id="districts">
+          <option v-for="d in districts[form.sido]" :key="d">{{ d }}</option>
         </datalist></label
       >
       <label>방문일<input type="date" required v-model="form.date" /></label>

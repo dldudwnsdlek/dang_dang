@@ -3,6 +3,7 @@ import { computed, ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { coursesApi } from '@/api/courses'
 import { messageOf } from '@/utils/errors'
+import PlacePhoto from '@/components/common/PlacePhoto.vue'
 const route = useRoute(),
   router = useRouter()
 const status = computed(() => (route.query.status === 'past' ? 'past' : 'upcoming'))
@@ -113,7 +114,13 @@ watch(
       <p class="note" v-else-if="result?.count === 0">
         아직 저장된 코스가 없어요. <RouterLink class="link" to="/">나들이 계획하기 →</RouterLink>
       </p>
-      <article class="card stack" v-for="c in result?.results" :key="c.id">
+      <article class="card stack trip-card" v-for="c in result?.results" :key="c.id">
+        <!-- 첫 방문지는 항상 기준 여행지라서 종류를 여행지로 둔다. -->
+        <PlacePhoto
+          v-if="c.items.length"
+          :place="{ ...c.items[0].place, kind: 'attraction' }"
+          size="sm"
+        />
         <div class="actions between">
           <time class="place-label" :datetime="c.visit_date">{{ c.visit_date }}</time>
           <span class="fine">방문지 {{ c.items.length }}곳</span>

@@ -67,7 +67,7 @@ export const useCourseStore = defineStore('course', () => {
         key: crypto.randomUUID(),
       }
       if (showSlots) newPreview.value = { reveal: waitingTimes.value.length > 0 }
-      // 홈에서 하루 코스 화면을 불러오는 동안에도 같은 요청을 다시 보내지 않는다.
+      // 다음 화면을 불러오는 동안에도 같은 요청을 다시 보내지 않는다.
       if (onReady) await onReady()
       return true
     } catch (e) {
