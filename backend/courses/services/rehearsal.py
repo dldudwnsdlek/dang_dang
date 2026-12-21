@@ -46,7 +46,9 @@ def scenario(past=False, *, indoor_practice=False):
         # 구역 미지정 코스에서 다른 실내 카페로 바꾸는 별도 연습이다.
         # 최초 야외 전용 카페를 요구하는 정식 시연과 구별한다.
         message = "강아지와 산책하고 점심을 먹은 뒤 카페에 가고 싶어."
-        cafes = list(planning.seoul().filter(kind="cafe", policy__area__in=["indoor", "both"]))
+        cafes = list(
+            planning.course_places("서울").filter(kind="cafe", policy__area__in=["indoor", "both"])
+        )
         if not cafes:
             return None
         parks = list(parks)

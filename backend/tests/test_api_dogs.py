@@ -36,6 +36,17 @@ def test_보리_15kg을_등록하면_중형이고_몸무게는_글자로_온다(
     assert res.data["size_class"] == "medium" and res.data["weight_kg"] == "15.0"
 
 
+def test_가입_화면처럼_이름과_몸무게만_보내도_등록된다(jihyun_api):
+    # 회원가입 화면은 견종과 소개 없이 이름·몸무게만 받아 빈 값으로 보낸다.
+    res = jihyun_api.post(
+        BASE,
+        {"name": "코코", "weight_kg": 4.5, "breed": "", "profile": {}},
+        format="json",
+    )
+    assert res.status_code == 201
+    assert res.data["size_class"] == "small" and res.data["weight_kg"] == "4.5"
+
+
 def test_몸무게가_범위를_벗어나면_400_WEIGHT_OUT_OF_RANGE(jihyun_api):
     for kg in (0.4, 100):
         res = jihyun_api.post(BASE, {"name": "콩이", "weight_kg": kg}, format="json")

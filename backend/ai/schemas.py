@@ -4,6 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from places.regions import COURSE_REGION_PATTERN
+
 
 # region: schemas
 class _Strict(BaseModel):
@@ -16,7 +18,7 @@ class IntentOut(_Strict):
     mode: Literal["create", "edit", "unknown"] = "create"
     replace_order: int | None = Field(default=None, ge=1, le=3)
     cafe_area: Literal["any", "indoor", "outdoor"] | None = None
-    region: str | None = Field(default=None, pattern=r"^서울(?: [가-힣]+구)?$")
+    region: str | None = Field(default=None, pattern=COURSE_REGION_PATTERN, max_length=30)
     visit_date: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     start_time: str | None = Field(default=None, pattern=r"^[01]\d:[0-5]\d$")
     radius_km: Literal[1, 2, 3, 5] | None = None

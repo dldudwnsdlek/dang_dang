@@ -2,12 +2,14 @@ from django.conf import settings
 from rest_framework import serializers
 
 from common.exceptions import ApiError
+from places.models import Place
+from places.regions import CAPITAL_REGIONS, COURSE_REGION_PATTERN
 
 AREAS = ["any", "indoor", "outdoor"]
 
 
 class Conditions(serializers.Serializer):
-    region = serializers.RegexField(r"^서울(?: [가-힣]+구)?$", default="서울")
+    region = serializers.RegexField(COURSE_REGION_PATTERN, required=False, max_length=30)
     base_place_id = serializers.IntegerField(min_value=1, required=False)
     visit_date = serializers.DateField()
     start_time = serializers.RegexField(
@@ -32,10 +34,14 @@ class Conditions(serializers.Serializer):
     def validate(self, attrs):
         if set(self.initial_data) - self.fields.keys():
             raise serializers.ValidationError("지원하지 않는 요청 항목이 있어요.")
-        if "region" not in self.initial_data and not attrs.get("base_place_id"):
-            raise serializers.ValidationError(
-                {"region": "서울 지역 또는 기준 여행지를 선택해 주세요."}
-            )
+        if "region" not in attrs:
+            base_id = attrs.get("base_place_id")
+            if not base_id:
+                raise serializers.ValidationError(
+                    {"region": "수도권 지역 또는 기준 여행지를 선택해 주세요."}
+                )
+            sido = Place.objects.filter(pk=base_id).values_list("sido", flat=True).first()
+            attrs["region"] = sido if sido in CAPITAL_REGIONS else "서울"
         return attrs
 
 

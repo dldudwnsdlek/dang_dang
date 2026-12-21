@@ -5,6 +5,7 @@ import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from openpyxl import Workbook
+from pyproj import Transformer
 
 from places.models import MfdsStore, PetPolicy, Place
 from places.services import kto
@@ -85,7 +86,7 @@ def test_두_번_실행해도_장소가_늘지_않는다(db, tmp_path):
     run("load_kcisa", str(path))
     again = run("load_kcisa", str(path))
     assert Place.objects.count() == 2 and PetPolicy.objects.count() == 2
-    assert "새로 0곳, 다시 저장 2곳" in again
+    assert "새로 0곳, 다시 저장 0곳, 유지 2곳" in again
 
 
 def test_열이_없으면_친절하게_알려_준다(db, tmp_path):
@@ -171,7 +172,10 @@ def test_도로명주소를_건물번호까지만_자른다():
         road_key("서울특별시 동작구 사당로 304(1층,2층,3층 사당동)") == "서울특별시동작구사당로304"
     )
     assert road_key("서울특별시 중구 다산로38길 11") == "서울특별시중구다산로38길11"
-    assert road_key("경기도 성남시 분당구 정자로 3") == "" and sigungu_of(ADDR) == "성동구"
+    assert road_key("경기도 성남시 분당구 정자로 3") == "경기도성남시분당구정자로3"
+    assert sigungu_of("경기도 성남시 분당구 정자로 3") == "성남시 분당구"
+    assert road_key("인천광역시 강화군 길상면 해안남로 530") == "인천광역시강화군길상면해안남로530"
+    assert sigungu_of(ADDR) == "성동구"
 
 
 @pytest.mark.parametrize(
@@ -491,16 +495,81 @@ def test_category_and_both_source_ids_survive_merge_and_reload(db, tmp_path):
             kcisa_row("느티 공원", category="여행지", road_address="서울 성동구 B"),
         ],
     )
-    for _ in range(2):
-        run("load_kcisa", str(path))
-        run("dedupe_places")
-        p = Place.objects.get()
-        assert set(p.source_ids["kcisa"]) == {"느티공원|서울 성동구 A", "느티 공원|서울 성동구 B"}
-        assert "산책" in p.tags
-        p.policy.pet_allowed = False
-        p.policy.verified_at = date(2026, 12, 15)
-        p.policy.save()
+    assert "새로 2곳" in run("load_kcisa", str(path), "--dry-run")
+    assert not Place.objects.exists()
+    run("load_kcisa", str(path))
+    run("dedupe_places")
+    p = Place.objects.get()
+    assert set(p.source_ids["kcisa"]) == {"느티공원|서울 성동구 A", "느티 공원|서울 성동구 B"}
+    assert "산책" in p.tags
+    p.policy.pet_allowed = False
+    p.policy.verified_at = date(2026, 12, 15)
+    p.policy.save()
+    assert "새로 0곳, 다시 저장 0곳, 유지 2곳" in run("load_kcisa", str(path))
+    assert Place.objects.get().id == p.id
+    p.policy.refresh_from_db()
     assert not p.policy.pet_allowed
+
+
+def test_team_csv_adds_eligible_places_preserving_existing_records(db, tmp_path):
+    existing = Place.objects.create(
+        name="기존 카페",
+        kind="cafe",
+        source="kcisa",
+        sido="서울",
+        sigungu="성동구",
+        lat=37.5446,
+        lng=127.0405,
+        road_address=ADDR,
+        source_written_at=date(2025, 3, 24),
+    )
+    PetPolicy.objects.create(place=existing, pet_allowed=False, verified_at=date(2026, 12, 15))
+    new_address = "서울특별시 성동구 마조로 8"
+    new = kcisa_row(
+        "새 식당",
+        lat="37.55",
+        category="식당",
+        road_address=new_address,
+        open_hours="정보없음",
+        restrictions="정보없음",
+        has_indoor="Y",
+        has_outdoor="N",
+    )
+    path = write_csv(
+        tmp_path / "places.csv",
+        [
+            {**kcisa_row("기존 카페", road_address=ADDR), "기본 정보_장소설명": "카페"},
+            {**new, "기본 정보_장소설명": "한식"},
+            {**new, "기본 정보_장소설명": "한식"},
+            {**kcisa_row("기존 카페", road_address=ADDR, lat="37.6"), "기본 정보_장소설명": "카페"},
+            {**kcisa_row("호프", category="식당"), "기본 정보_장소설명": "호프,요리주점"},
+            {**kcisa_row("숙소", category="펜션"), "기본 정보_장소설명": "펜션"},
+        ],
+    )
+    review = tmp_path / "review.csv"
+    args = (str(path), "--review-output", str(review))
+    run("load_team_places", *args, "--dry-run")
+    assert Place.objects.count() == 1
+
+    run("load_team_places", *args)
+    assert [r["처리"] for r in read_rows(review)] == [
+        "기존 장소 연결",
+        "신규",
+        "CSV 중복 병합",
+        "동일 장소·좌표 재확인",
+        "주점 분류 제외",
+        "범위 밖",
+    ]
+    assert "이미 반영 3행" in run("load_team_places", *args)
+    assert Place.objects.count() == 2
+    existing.refresh_from_db()
+    assert existing.source == "kcisa" and existing.source_written_at == date(2025, 3, 24)
+    assert not existing.policy.pet_allowed and existing.policy.verified_at == date(2026, 12, 15)
+    restaurant = Place.objects.get(name="새 식당")
+    assert restaurant.kind == "restaurant" and restaurant.policy.pet_allowed
+    assert restaurant.hours is None and restaurant.policy.area is None
+    assert restaurant.policy.verified_at is None
+    assert len(restaurant.source_ids["team_csv"]) == 2
 
 
 def test_mfds_export_with_incorrect_dimensions(db, tmp_path):
@@ -532,6 +601,40 @@ def test_skip_damaged_seoul_license_rows(tmp_path):
         "사업장명,관리번호\n가게,1\n가게,".encode("cp949") + b"\x82\n" + "가게,3\n".encode("cp949")
     )
     assert [r["license_no"] for r in read_licenses(p, "일반음식점", {"가게"})] == ["1", "3"]
+
+
+@pytest.mark.parametrize(
+    "region,address",
+    [("경기", "경기도 김포시 김포대로 70"), ("인천", "인천광역시 영종구 하늘달빛로 70")],
+)
+def test_add_local_license_matches_without_duplicates(db, tmp_path, region, address):
+    MfdsStore.objects.create(name="동반 식당", address=address, region=region, upjong="일반음식점")
+    x, y = Transformer.from_crs(4326, 5174, always_xy=True).transform(126.7, 37.55)
+    path = write_csv(
+        tmp_path / "localdata.csv",
+        [
+            {
+                "관리번호": "지역-1",
+                "영업상태명": "영업/정상",
+                "상세영업상태명": "영업",
+                "도로명주소": address,
+                "사업장명": "동반 식당",
+                "업태구분명": "한식",
+                "좌표정보(X)": x,
+                "좌표정보(Y)": y,
+            }
+        ],
+    )
+    args = ("--region", region, "--general", str(path), "--as-of", "2026-12-19")
+    run("match_seoul_license", *args, "--dry-run")
+    assert not Place.objects.exists()
+    for _ in range(2):
+        run("match_seoul_license", *args)
+    place = Place.objects.get()
+    assert (place.sido, place.source, place.kind) == (region, "mfds_local", "restaurant")
+    assert abs(float(place.lat) - 37.55) < 0.00001
+    assert abs(float(place.lng) - 126.7) < 0.00001
+    assert place.policy.pet_allowed and place.policy.area is None
 
 
 def test_kto_incomplete_refresh_keeps_previous_snapshot(db, settings, monkeypatch):

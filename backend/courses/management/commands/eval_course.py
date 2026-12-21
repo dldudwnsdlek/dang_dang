@@ -29,7 +29,7 @@ class Command(BaseCommand):
             f"방문일 {date} · 10시 · 반경 {radius}km · 오래된 자료 포함 {include_unverified} · 시연용 예보"
         )
         for name in BASES:
-            base = planning.seoul().filter(kind="attraction", name=name).first()
+            base = planning.course_places("서울").filter(kind="attraction", name=name).first()
             for case in CASES:
                 count["total"] += 1
                 result = "기준지 누락"

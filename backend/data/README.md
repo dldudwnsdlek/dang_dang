@@ -1,6 +1,6 @@
 # 장소 데이터
 
-## 이번 적재
+## 2026-12-19 적재
 
 [한국문화정보원 전국 반려동물 동반 가능 문화시설 위치 데이터](https://www.data.go.kr/data/15111389/fileData.do) · 공공데이터포털 15111389 · 파일 버전 20250324 · 다운로드 2026-12-19 · 포털 이용허락범위 제한 없음. 원본은 `backend/data/raw/kcisa.csv`에 두며 Git에서 제외합니다. 각 장소의 작성일은 CSV 행별 최종작성일입니다. 다운로드일을 팀 확인일로 사용하지 않습니다.
 
@@ -40,6 +40,71 @@ python manage.py load_kto_pet --regions 서울 --cafes --max-calls 8 --dry-run
 python manage.py load_kto_pet --regions 서울 --cafes --max-calls 8
 ```
 
+## 수도권 CSV 직접 사용
+
+추가한 `data/raw/kcisa-capital-20250324.csv`는 기존 전국 원본과 31개 열에서 일치하는 수도권 9,958행입니다. `backend/`에서 반영 건수를 먼저 확인할 수 있습니다.
+
+```sh
+python manage.py load_kcisa data/raw/kcisa-capital-20250324.csv --dry-run
+```
+
+공유 fixture에는 이 CSV의 장소가 모두 들어 있습니다. 원본 ID와 병합 이력을 대조하므로 재적재해도 같은 장소가 다시 만들어지지 않습니다. 같은 날짜의 기존 정보, 비활성화 상태와 팀 확인 기록은 보존합니다. 빈 개발 DB에서 문화정보원 부분만 재현하려면 다음 순서로 실행합니다.
+
+```sh
+python manage.py migrate
+python manage.py load_kcisa data/raw/kcisa-capital-20250324.csv
+python manage.py dedupe_places
+python manage.py prepare_places --source kcisa
+python manage.py check_places --strict
+```
+
+정리 결과는 서울 209곳, 경기 419곳, 인천 78곳으로 총 706곳입니다. 그중 여행지 275곳, 카페 423곳, 식당 8곳입니다. 전체 1,397곳을 복원하려면 공유 fixture 세 개를 사용합니다.
+
+이 CSV만 적재한 DB에서 2026-12-26 토요일 10시 출발, 구역 자유, 반경 5km로 점검했습니다. `오래된 자료도 포함`을 켜면 여행지·식당·카페를 모두 찾을 수 있는 출발지가 경기 10곳, 인천 2곳입니다. 경기와 인천의 식당은 각각 3곳과 1곳이며 모두 2년이 지난 자료여서 기본 조건에서는 두 지역의 세 곳짜리 코스가 나오지 않았습니다.
+
+## 경기·인천 식약처 업소 추가
+
+2026-12-21 행정안전부의 [일반음식점](https://www.data.go.kr/data/15045016/fileData.do)과 [휴게음식점](https://www.data.go.kr/data/15006730/fileData.do) 인허가 CSV를 경기 31개 시·군과 인천 11개 군·구 단위로 내려받았습니다. 식약처 목록과 정규화 상호가 일치하는 행을 `data/raw/capital-license-20261221/`에 두었습니다. 이름·도로명주소·업종이 일치하고 영업 중이며 좌표가 있는 유일한 인허가 행을 반영했습니다. 이름이 같은 기존 장소와 건물 주소 및 50m 이내 좌표가 일치하는 경우 기존 장소 ID에 인허가 출처를 추가했습니다. 문서에 명시된 EPSG:5174로 좌표를 변환했습니다.
+
+| 시도 | 대조 | 일치 | 새 식당 | 새 카페 | 전체 신규 |
+|---|---:|---:|---:|---:|---:|
+| 경기 | 805 | 738 | 214 | 143 | 357 |
+| 인천 | 187 | 141 | 39 | 56 | 95 |
+| 합계 | 992 | 879 | 253 | 199 | 452 |
+
+공유 fixture는 식당 387곳, 카페 735곳, 여행지 275곳입니다. 신규 장소의 방문 시간대별 영업시간과 반려견 동반 구역은 미확인으로 표시합니다.
+
+`backend/`에서 식약처 목록을 적재한 뒤 아래 명령으로 재현합니다. `--dry-run`을 붙이면 반영 결과를 미리 볼 수 있습니다.
+
+```sh
+raw=data/raw/capital-license-20261221
+python manage.py match_seoul_license --region 경기 --general "$raw/gyeonggi-general.csv" --rest "$raw/gyeonggi-rest.csv" --as-of 2026-12-19
+python manage.py match_seoul_license --region 인천 --general "$raw/incheon-general.csv" --rest "$raw/incheon-rest.csv" --as-of 2026-12-19
+python manage.py check_places --strict
+```
+
+## 팀 수집 식당·카페 추가
+
+팀원이 직접 수집해 전달한 수도권 CSV 8,199행을 `data/raw/team-capital-pet-places-20261221.csv`에 보관합니다. 문화정보원과 같은 열 형식을 쓰며, 화면에 표시하는 출처는 ‘팀 수집 자료’입니다. 시설명·지역·도로명주소·위경도·분류·운영시간·동반 조건을 반영하고, `최종작성일`은 자료 작성일로 사용합니다. 팀 확인일과 확인 경로를 별도로 기록하는 `import_verified` 절차는 그대로 적용합니다.
+
+상호·주소와 50m 이내 좌표를 대조해 기존 장소와 중복되는 행의 출처만 연결합니다. 기존 장소 ID·종류·영업 정보·동반 규정은 유지합니다. 새 장소는 동반 가능이 명시된 식당·카페에서 추가하고, 누락된 영업시간과 동반 구역은 ‘미확인’으로 표시합니다.
+
+| 지역 | 새 식당 | 새 카페 | 신규 합계 |
+|---|---:|---:|---:|
+| 서울 | 203 | 2,533 | 2,736 |
+| 경기 | 756 | 2,816 | 3,572 |
+| 인천 | 183 | 494 | 677 |
+| 전체 | 1,142 | 5,843 | 6,985 |
+
+기존 장소에 487행을 연결했고 CSV 안의 중복 2행을 병합했습니다. 숙박 등 범위 밖 520행과 주점 120행은 제외했고, 주소·좌표·동반 근거를 재확인할 85행은 보류했습니다. 원본 행별 상태는 `data/raw/team-capital-pet-places-review-20261221.csv`에서 확인할 수 있습니다. 공유 fixture의 전체 장소는 8,382곳이며 식당 1,529곳, 카페 6,578곳, 여행지 275곳입니다.
+
+기존 공공데이터를 적재한 뒤 `backend/`에서 아래 명령을 실행합니다. `--dry-run`을 붙이면 원본과 DB를 보존하면서 처리 결과만 확인합니다.
+
+```sh
+python manage.py load_team_places data/raw/team-capital-pet-places-20261221.csv --review-output data/raw/team-capital-pet-places-review-20261221.csv
+python manage.py check_places --strict
+```
+
 ## 원본에서 재생성
 
 `backend/`에서 새 DB로 실행합니다. 1차의 706곳이 이미 있는 DB는 백업 후 `load_mfds`부터 `check_places`까지만 실행할 수 있습니다. 기존 사용자·코스가 있는 DB에 연습용 장소를 섞지 않습니다.
@@ -53,6 +118,10 @@ python manage.py match_seoul_license --general data/raw/general.csv --rest data/
 python manage.py load_kto_pet --regions 서울 --cafes --max-calls 8
 python manage.py dedupe_places
 python manage.py prepare_places
+raw=data/raw/capital-license-20261221
+python manage.py match_seoul_license --region 경기 --general "$raw/gyeonggi-general.csv" --rest "$raw/gyeonggi-rest.csv" --as-of 2026-12-19
+python manage.py match_seoul_license --region 인천 --general "$raw/incheon-general.csv" --rest "$raw/incheon-rest.csv" --as-of 2026-12-19
+python manage.py load_team_places data/raw/team-capital-pet-places-20261221.csv
 python manage.py check_places --strict
 python manage.py dumpdata places.Place -o fixtures/places.json
 python manage.py dumpdata places.PetPolicy -o fixtures/policies.json

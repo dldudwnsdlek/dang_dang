@@ -73,6 +73,7 @@ def test_guest_dynamic_slots_and_supplies(api, places):
     assert [i["area"] for i in data["items"]] == ["any", "any", "outdoor"]
     assert data["items"][1]["score_detail"]["weather"] is None
     assert len(data["supplies"]["common"]) == 1
+    assert data["supplies"]["common"][0]["orders"] == [1, 2]
     assert [p["order"] for p in data["supplies"]["carrier_required_at"]] == [1, 2]
 
 
@@ -87,7 +88,7 @@ def test_missing_lunch_and_required_area(api, places):
 @pytest.mark.parametrize(
     "change,expected",
     [
-        ({"region": "경기"}, 400),
+        ({"region": "부산"}, 400),
         ({"start_time": "20:00"}, 400),
         ({"radius_km": 4}, 400),
         ({"dog_id": 2}, 400),
@@ -99,6 +100,44 @@ def test_missing_lunch_and_required_area(api, places):
 )
 def test_invalid_request(api, places, change, expected):
     assert post(api, {**OPTIONS, **change}, "recommendations/").status_code == expected
+
+
+@pytest.mark.parametrize(
+    "sido,district,stored_district",
+    [("경기", "수원시", "수원시 팔달구"), ("인천", "중구", "중구")],
+)
+def test_capital_region_search_recommend_save_and_swap(
+    api, jihyun_api, places, sido, district, stored_district
+):
+    Place.objects.update(sido=sido, sigungu=stored_district)
+    selected = f"{sido} {district}"
+    result = api.get(PLACES, {"sido": sido, "sigungu": district, "kind": "attraction"})
+    assert result.json()["results"][0]["sigungu"] == stored_district
+    result = api.get(
+        PLACES + "recommendations/", {"region": selected, "date": OPTIONS["visit_date"]}
+    )
+    assert result.json()["results"][0]["sido"] == sido
+    recommended = post(api, {**OPTIONS, "region": selected}, "recommendations/")
+    assert recommended.status_code == 200
+    assert len(recommended.json()["items"]) == 3
+    assert {i["place"]["sido"] for i in recommended.json()["items"]} == {sido}
+    base_only = {k: v for k, v in OPTIONS.items() if k != "region"}
+    base_only["base_place_id"] = places["느티공원"].pk
+    implicit_region = post(api, base_only, "recommendations/").json()
+    assert implicit_region["region"] == implicit_region["base_place"]["sido"] == sido
+
+    body = {**save_body(places), "region": selected}
+    created = post(jihyun_api, body)
+    assert created.status_code == 201
+    course = created.json()
+    item = f"{COURSES}{course['id']}/items/3/"
+    alternative = places["구름 카페"].pk
+    alternatives = jihyun_api.get(item + "alternatives/?area=indoor").json()["results"]
+    assert [r["place"]["id"] for r in alternatives] == [alternative]
+    updated = jihyun_api.put(item, {"place_id": alternative, "area": "indoor"}, format="json")
+    assert updated.status_code == 200
+    assert updated.json()["items"][:2] == course["items"][:2]
+    assert updated.json()["items"][2]["place"]["id"] == alternative
 
 
 def test_save_recheck_preserves_owner_order_and_retry(api, jihyun_api, teo_api, places):

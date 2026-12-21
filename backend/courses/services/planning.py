@@ -10,6 +10,7 @@ from django.utils import timezone
 from ai.service import AiFailed
 from common.exceptions import ApiError
 from places.models import Place, PlaceSupply
+from places.regions import CAPITAL_REGION, CAPITAL_REGIONS
 from places.serializers import PlaceSerializer
 from places.services.adapters import facts_from_place
 from places.services.checker import Request, check_place, usable
@@ -106,10 +107,19 @@ def with_ratings(queryset):
     )
 
 
-def seoul():
+def course_places(region=CAPITAL_REGION):
+    sido = region.partition(" ")[0]
+    sidos = CAPITAL_REGIONS if sido == CAPITAL_REGION else (sido,)
     return with_ratings(
-        Place.objects.filter(is_active=True, sido="서울").select_related("policy")
+        Place.objects.filter(is_active=True, sido__in=sidos).select_related("policy")
     ).order_by("pk")
+
+
+def base_district(region):
+    district = region.partition(" ")[2]
+    if district:
+        return Q(sigungu=district) | Q(sigungu__startswith=district + " ")
+    return Q()
 
 
 def unavailable(order, reason=None):
@@ -122,9 +132,8 @@ def unavailable(order, reason=None):
 
 
 def bases(data):
-    query = seoul().filter(kind="attraction")
-    if " " in data["region"]:
-        query = query.filter(sigungu=data["region"].split()[1])
+    region = data["region"]
+    query = course_places(region).filter(base_district(region), kind="attraction")
     if data.get("base_place_id"):
         query = query.filter(pk=data["base_place_id"])
     cond = slot_condition(data, 1)
@@ -134,13 +143,14 @@ def bases(data):
 
 def pool(data, base):
     requests = {kind: slot_condition(data, o, base) for o, (_, kind, _) in SLOTS.items() if o > 1}
-    query = nearby(seoul().filter(kind__in=requests), base, data["radius_km"])
+    query = nearby(course_places(data["region"]).filter(kind__in=requests), base, data["radius_km"])
     return [score(p, requests[p.kind], weather=data.get("weather")) for p in query]
 
 
 def verify(data, items):
     ids = [i["place_id"] for i in items]
-    places = seoul().filter(pk__in=ids).in_bulk()
+    region = data["region"]
+    places = course_places(region).filter(pk__in=ids).in_bulk()
     checked = []
     for row in items:
         order = row["order"]
@@ -151,7 +161,7 @@ def verify(data, items):
             unavailable(order)
         if p.kind != SLOTS[order][1]:
             unavailable(order, "일정 순서에 맞는 장소 종류를 선택해 주세요.")
-        if order == 1 and " " in data["region"] and p.sigungu != data["region"].split()[1]:
+        if order == 1 and not Place.objects.filter(base_district(region), pk=p.pk).exists():
             unavailable(1, "선택한 지역에 있는 여행지를 골라 주세요.")
         cond = slot_condition(data, order, checked[0].place if checked else None)
         if row.get("time", cond.visit_time) != cond.visit_time:
@@ -176,7 +186,9 @@ def supplies(items):
         .order_by("item_id")
     ):
         code = link.item.code
-        common[code] = {"code": code, "name": link.item.name}
+        # 같은 준비물은 한 번만 두고, 어느 순서의 장소 규정에서 왔는지 함께 알려 준다.
+        entry = common.setdefault(code, {"code": code, "name": link.item.name, "orders": []})
+        entry["orders"] = sorted({*entry["orders"], order[link.place_id]})
         if code == "carrier":
             carriers.append({"order": order[link.place_id], "place": link.place.name})
     return {

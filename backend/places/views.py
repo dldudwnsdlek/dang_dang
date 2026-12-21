@@ -1,5 +1,6 @@
 import django_filters
 from django.conf import settings
+from django.db.models import Q
 from django.http import Http404
 from django.utils import timezone
 from rest_framework import viewsets
@@ -13,6 +14,7 @@ from courses.services import planning, rehearsal
 from places.services.checker import usable
 
 from .models import Place
+from .regions import CAPITAL_REGION
 from .serializers import CheckQuerySerializer, PlaceSerializer
 from .services.adapters import facts_from_place
 from .services.checker import Request, check_place, open_at_visit
@@ -21,6 +23,10 @@ from .services.inquiry import inquiry_text
 
 class PlaceFilter(django_filters.FilterSet):
     q = django_filters.CharFilter(field_name="name", lookup_expr="icontains")
+    sigungu = django_filters.CharFilter(method="filter_district")
+
+    def filter_district(self, queryset, name, value):
+        return queryset.filter(Q(sigungu=value) | Q(sigungu__startswith=value + " "))
 
     class Meta:
         model = Place
@@ -150,7 +156,7 @@ class PlaceViewSet(viewsets.ReadOnlyModelViewSet):
     def recommendations(self, request):
         cond = self._condition(request)
         query = {
-            "region": request.query_params.get("region", "서울"),
+            "region": request.query_params.get("region", CAPITAL_REGION),
             "visit_date": cond.visit_date,
             "start_time": cond.visit_time,
             "area": cond.area,

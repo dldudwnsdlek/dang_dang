@@ -259,9 +259,11 @@ def test_real_03_retries_previous_publication_and_labels_it(places, settings):
     good = FakeResponse(
         {"header": {"resultCode": "00"}, "body": {"items": {"item": rows(prior, nx, ny)}}}
     )
-    with patch("weather.service.publication", return_value=base), patch(
-        "weather.clients.kma.requests.get", side_effect=[missing, good]
-    ) as request:
+    with (
+        patch("weather.service.publication", return_value=base),
+        patch("weather.service.timezone.localdate", return_value=base.date()),
+        patch("weather.clients.kma.requests.get", side_effect=[missing, good]) as request,
+    ):
         got = service.weather_for(place, base.date() + timedelta(days=1))
         assert got["available"] and got["delayed"] and got["base"].endswith("11:00")
         assert [c.kwargs["params"]["base_time"] for c in request.call_args_list] == ["1400", "1100"]

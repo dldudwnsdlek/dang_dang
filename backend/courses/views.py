@@ -51,7 +51,7 @@ class CourseViewSet(mixins.DestroyModelMixin, viewsets.GenericViewSet):
 
     def create(self, request):
         data = validated(serializers.SaveCourse, request.data)
-        base = planning.seoul().filter(pk=data["base_place_id"]).first()
+        base = planning.course_places(data["region"]).filter(pk=data["base_place_id"]).first()
         weather = weather_for(base, data["visit_date"]) if base else None
         course, created = saved.save(
             request.user, planning.conditions(data), request.headers.get("Idempotency-Key"), weather
@@ -150,7 +150,9 @@ class CourseViewSet(mixins.DestroyModelMixin, viewsets.GenericViewSet):
         self.check_version(course)
         values = validated(serializers.ManualReplacement, request.data)
         base = (
-            planning.seoul().filter(pk=values["place_id"]).first()
+            planning.course_places(saved.settings_for(course)["region"])
+            .filter(pk=values["place_id"])
+            .first()
             if order == "1"
             else course.base_place
         )
