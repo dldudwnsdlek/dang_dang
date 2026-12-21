@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import StatusBadge from './common/StatusBadge.vue'
 import PlaceInfo from './common/PlaceInfo.vue'
+import PlacePhoto from './common/PlacePhoto.vue'
 import { distance, areas, kinds } from '@/utils/trip'
 const props = defineProps({
   item: Object,
@@ -70,6 +71,7 @@ function releaseHeight() {
           @enter-cancelled="releaseHeight"
         >
           <div :key="item.place.id" class="slot-place stack">
+            <PlacePhoto :place="item.place" size="sm" />
             <div class="actions between nowrap">
               <h3>
                 <RouterLink
@@ -77,7 +79,7 @@ function releaseHeight() {
                     path: '/places/' + item.place.id,
                     query: { date: day, time: item.time, area: item.area },
                   }"
-                  >{{ item.place.name }} ↗</RouterLink
+                  >{{ item.place.name }}</RouterLink
                 >
               </h3>
               <StatusBadge :status="item.status" />

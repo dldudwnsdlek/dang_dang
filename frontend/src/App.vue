@@ -1,11 +1,15 @@
 <script setup>
 import { useRouter, useRoute } from 'vue-router'
-import { nextTick, onUnmounted, ref, provide } from 'vue'
+import { computed, nextTick, onUnmounted, ref, provide } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useDogsStore } from '@/stores/dogs'
 const auth = useAuthStore()
 const router = useRouter(),
   route = useRoute()
+// 로그인·가입 화면끼리 오갈 때는 처음 돌아가려던 주소를 그대로 넘긴다.
+const returnPath = computed(() =>
+  ['login', 'signup'].includes(route.name) ? route.query.next : route.fullPath,
+)
 const toast = ref('')
 const announcement = ref('')
 let timer
@@ -42,9 +46,10 @@ async function logout() {
         ><img width="42" height="42" src="/dog.svg" alt="" />댕댕트립</RouterLink
       >
       <nav aria-label="주 메뉴">
+        <RouterLink to="/">홈</RouterLink>
         <RouterLink to="/places" :class="{ active: route.name === 'place' }">장소 찾기</RouterLink>
         <RouterLink to="/courses/new" :class="{ active: ['course', 'shared'].includes(route.name) }"
-          >하루 코스</RouterLink
+          >댕댕 코스</RouterLink
         >
         <RouterLink to="/reviews" :class="{ active: route.path.startsWith('/reviews/') }"
           >방문 후기</RouterLink
@@ -56,28 +61,27 @@ async function logout() {
           <RouterLink class="outline" to="/dogs">내 강아지</RouterLink>
           <button type="button" class="link" @click="logout">로그아웃</button>
         </template>
-        <RouterLink
-          v-else
-          class="outline"
-          :to="{
-            path: '/login',
-            query: {
-              next: ['login', 'signup'].includes(route.name) ? route.query.next : route.fullPath,
-            },
-          }"
-        >
-          <svg
-            width="17"
-            height="17"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.9"
+        <template v-else>
+          <RouterLink class="outline" :to="{ path: '/login', query: { next: returnPath } }">
+            <svg
+              width="17"
+              height="17"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.9"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="7" r="4" />
+              <path d="M4 22v-2a8 6 0 1 1 16 0v2" /></svg
+            >로그인
+          </RouterLink>
+          <RouterLink
+            class="primary signup-link"
+            :to="{ path: '/signup', query: { next: returnPath } }"
+            >회원가입</RouterLink
           >
-            <circle cx="12" cy="7" r="4" />
-            <path d="M4 22v-2a8 6 0 1 1 16 0v2" /></svg
-          >로그인
-        </RouterLink>
+        </template>
       </div>
     </div>
   </header>
@@ -90,5 +94,14 @@ async function logout() {
     </Transition>
     <RouterView v-slot="{ Component }"><component :is="Component" :key="route.path" /></RouterView>
   </main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <p>
+        장소 사진 한국관광공사(공공누리 제1·3유형) · 장소 자료
+        한국문화정보원·한국관광공사·식품안전나라·서울시
+      </p>
+      <p>동반 규정은 자료 작성일 기준이에요. 방문 전에 장소에 한 번 더 확인해 주세요.</p>
+    </div>
+  </footer>
   <div class="sr-only" role="status" aria-live="polite">{{ announcement }}</div>
 </template>

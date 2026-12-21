@@ -9,7 +9,13 @@ defineProps({ place: Object, check: Object })
   </p>
   <div class="fine">
     {{ sources[place.source] || place.source }} ·
-    {{ place.verified_at ? '팀 확인' : place.source === 'mfds_seoul' ? '목록 대조' : '자료 작성' }}
+    {{
+      place.verified_at
+        ? '팀 확인'
+        : ['mfds_seoul', 'mfds_local'].includes(place.source)
+          ? '목록 대조'
+          : '자료 작성'
+    }}
     {{ place.verified_at || place.source_written_at || '날짜 미상' }}
     <b v-for="badge in check?.badges" :key="badge" class="warn"> · {{ badge }}</b>
   </div>

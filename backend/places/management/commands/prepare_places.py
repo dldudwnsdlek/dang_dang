@@ -12,7 +12,9 @@ class Command(BaseCommand):
     help = "⑥ 규정·영업시간 원문을 구역·준비물·영업 요일 표로 정리해요 (기획서 3.3 ⑥). 몇 번을 실행해도 같아요"
 
     def add_arguments(self, parser):
-        parser.add_argument("--source", choices=["kcisa", "kto", "mfds_seoul", "team"])
+        parser.add_argument(
+            "--source", choices=["kcisa", "kto", "mfds_seoul", "mfds_local", "team"]
+        )
 
     # region: prepare_command
     @transaction.atomic

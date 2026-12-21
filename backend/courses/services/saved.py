@@ -15,12 +15,13 @@ from weather.service import course_weather
 from ..models import Course, CourseEdit, CourseItem, CoursePreference
 from .builder import SLOTS, course_item
 from .planning import (
+    base_district,
+    course_places,
     distance,
     finish,
     nearby,
     rank,
     score,
-    seoul,
     slot_condition,
     unavailable,
     verify,
@@ -148,14 +149,17 @@ def choices(course, order, area=None, pk=None, weather=None, radius_km=None):
             )
         data["radius_km"] = radius_km
     cond = slot_condition(data, order, course.base_place, area or current.area)
-    query = nearby(seoul().filter(kind=current.place.kind), course.base_place, data["radius_km"])
+    region = data["region"]
+    query = nearby(
+        course_places(region).filter(kind=current.place.kind), course.base_place, data["radius_km"]
+    )
+    if order == 1:
+        query = query.filter(base_district(region))
     if pk:
         query = query.filter(pk=pk)
     candidates = []
     for place in query:
         if order == 1:
-            if " " in data["region"] and data["region"].split()[1] != place.sigungu:
-                continue
             # 기준지가 바뀌어도 기존 장소는 새 반경과 기존 구역·시간 조건을 모두 만족해야 한다.
             others = [
                 score(i.place, slot_condition(data, i.order, place, i.area)) for i in items[1:]
@@ -202,7 +206,9 @@ def replace(
         unavailable(order, "선택한 장소는 현재 조건에 맞지 않아요. 다른 장소를 선택해 주세요.")
     candidate = options[0]
     if not explanation:
-        explanation = f"{current.place.name}에서 방문 조건에 맞는 {_direction(candidate.name)} 바꿨어요."
+        explanation = (
+            f"{current.place.name}에서 방문 조건에 맞는 {_direction(candidate.name)} 바꿨어요."
+        )
     old = {"id": current.place_id, "name": current.place.name}
     edit = CourseEdit.objects.create(
         method=method,
@@ -220,7 +226,7 @@ def replace(
     if order == 1:
         course.base_place = candidate.place
         others = list(course.items.all())[1:]
-        fresh = seoul().filter(pk__in=[i.place_id for i in others]).in_bulk()
+        fresh = course_places(settings_for(course)["region"]).in_bulk([i.place_id for i in others])
         for fixed in others:
             cond = slot_condition(settings_for(course), fixed.order, course.base_place, fixed.area)
             c = score(fresh[fixed.place_id], cond, weather=weather)

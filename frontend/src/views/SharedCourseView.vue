@@ -26,7 +26,7 @@ onMounted(async () => {
 </script>
 <template>
   <div class="actions between heading">
-    <h1>공유받은 하루 코스</h1>
+    <h1>공유받은 댕댕 코스</h1>
     <span class="tag">읽기 전용</span>
   </div>
   <div v-if="error" class="note" role="alert">

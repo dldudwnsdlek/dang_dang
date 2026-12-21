@@ -15,6 +15,8 @@ import { josa } from '@/utils/josa'
 import { areas, distance, kinds } from '@/utils/trip'
 import TripFilterBar from '@/components/TripFilterBar.vue'
 import CourseSlot from '@/components/CourseSlot.vue'
+import CourseSupplies from '@/components/CourseSupplies.vue'
+import DatePicker from '@/components/DatePicker.vue'
 import KakaoMap from '@/components/map/KakaoMap.vue'
 const notify = inject('notify')
 const route = useRoute(),
@@ -36,6 +38,10 @@ const markers = computed(() =>
   plan.value?.items.map((i) => ({ ...i.place, order: i.order, leg_m: i.leg_m })),
 )
 const date = computed(() => plan.value?.visit_date || course.draft?.params.visit_date)
+// 미리 보기 일정과 다른 날을 고르면 그 날짜로 다시 추천받을 수 있게 한다.
+const dateChanged = computed(
+  () => !id && !!course.draft && trip.form.visit_date !== course.draft.params.visit_date,
+)
 const editing = ref(false),
   savingError = ref(''),
   badOrder = ref(null)
@@ -369,7 +375,7 @@ async function swap(item, next, isUndo = false) {
 <template>
   <p class="sr-only" role="status">{{ alternativeMessage }}</p>
   <div class="actions between heading">
-    <h1 ref="heading" tabindex="-1">{{ id ? plan?.title || '저장한 코스' : '하루 코스' }}</h1>
+    <h1 ref="heading" tabindex="-1">{{ id ? plan?.title || '저장한 코스' : '댕댕 코스' }}</h1>
     <div class="actions" v-if="saved">
       <RouterLink to="/my/courses" class="link">내 코스 목록</RouterLink>
       <button class="outline" :disabled="editing" @click="renaming = !renaming">이름 수정</button>
@@ -381,10 +387,24 @@ async function swap(item, next, isUndo = false) {
     ><button class="primary" :disabled="editing">수정 저장</button>
   </form>
   <p v-if="error" class="error" role="alert">{{ error }}</p>
+  <section v-if="!id" class="when">
+    <DatePicker v-model="trip.form.visit_date" />
+    <div v-if="dateChanged" class="actions when-change">
+      <p class="fine">고른 날짜가 아래 미리 보기 일정과 달라요.</p>
+      <button
+        type="button"
+        class="outline"
+        :aria-disabled="course.busy || course.saving"
+        @click="!course.busy && !course.saving && generate()"
+      >
+        이 날짜로 다시 추천받기
+      </button>
+    </div>
+  </section>
   <div v-if="!id && !plan" class="columns">
     <div class="stack card">
-      <h2>서울 나들이 계획하기</h2>
-      <TripFilterBar @generate="generate" />
+      <h2>수도권 나들이 계획하기</h2>
+      <TripFilterBar :date-field="false" @generate="generate" />
     </div>
     <KakaoMap home />
   </div>
@@ -420,6 +440,7 @@ async function swap(item, next, isUndo = false) {
       </div>
       <WeatherStrip
         :times="plan.items.map((i) => i.time)"
+        :labels="plan.items.map((i) => kinds[i.place.kind])"
         :place="plan.base_place.name"
         :weather="plan.weather"
         :busy="weatherBusy"
@@ -491,7 +512,7 @@ async function swap(item, next, isUndo = false) {
       </div>
       <details v-if="!id" class="card">
         <summary ref="previewAction">여행 조건 수정 · 반경 넓히기</summary>
-        <TripFilterBar @generate="generate" />
+        <TripFilterBar :date-field="false" @generate="generate" />
       </details>
       <p v-for="n in plan.notices" :key="n.code" class="warn">{{ n.text }}</p>
       <CourseSlot
@@ -643,16 +664,7 @@ async function swap(item, next, isUndo = false) {
         <p role="status" class="supplies-change" :class="suppliesMessage ? 'fine' : 'sr-only'">
           {{ suppliesMessage }}
         </p>
-        <div class="actions">
-          <span class="tag" v-for="item in plan.supplies.common" :key="item.code">{{
-            item.name
-          }}</span><span v-if="!plan.supplies.common.length" class="fine"
-            >등록된 준비물이 없어요. 방문 전 규정을 확인해 주세요.</span
-          >
-        </div>
-        <p v-for="c in plan.supplies.carrier_required_at" :key="c.order" class="warn">
-          {{ c.order }}. {{ c.place }} · 이동장 필요
-        </p>
+        <CourseSupplies :items="plan.items" :supplies="plan.supplies" />
       </section>
       <CourseShare v-if="saved" :id="id" v-model="saved.share_token" :disabled="editing" />
       <form class="save stack" v-if="!id && course.draft" @submit.prevent="save">
@@ -687,24 +699,6 @@ async function swap(item, next, isUndo = false) {
     stroke-dasharray: 1;
     animation: draw-check var(--dur-3) var(--ease-out);
   }
-  .recommendation-reveal :deep(.slot-content) {
-    position: relative;
-  }
-  .recommendation-reveal :deep(.slot-content)::before {
-    content: '';
-    position: absolute;
-    top: 6px;
-    width: min(45%, 12rem);
-    height: 14px;
-    border-radius: 7px;
-    background: color-mix(in srgb, var(--muted) 20%, transparent);
-    opacity: 0;
-    pointer-events: none;
-    animation: hide-placeholder var(--dur-2) var(--ease-out);
-  }
-  .recommendation-reveal :deep(.slot-place) {
-    animation: reveal-place var(--dur-2) var(--ease-out);
-  }
 }
 @keyframes draw-check {
   from {
@@ -712,22 +706,6 @@ async function swap(item, next, isUndo = false) {
   }
   to {
     stroke-dashoffset: 0;
-  }
-}
-@keyframes reveal-place {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-@keyframes hide-placeholder {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0;
   }
 }
 </style>

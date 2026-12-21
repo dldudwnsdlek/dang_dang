@@ -204,8 +204,8 @@ function report() {
   stroke: var(--muted);
 }
 .like-button[aria-pressed='true'] svg {
-  fill: var(--orange);
-  stroke: var(--accent);
+  fill: var(--heart);
+  stroke: var(--heart);
 }
 .heart-pop {
   animation: heart-pop var(--dur-2) var(--ease-out) 1;

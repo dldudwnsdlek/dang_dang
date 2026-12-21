@@ -10,8 +10,12 @@ from collections import Counter, defaultdict
 from .dedupe import normalize_name
 
 # region: match_keys
-ROAD = re.compile(r"^(서울특별시\s+\S+구\s+\S+\s+\d+(?:-\d+)?)(?=[(,\s]|$)")
-SIGUNGU = re.compile(r"^서울특별시\s+(\S+구)")
+DISTRICT = r"(?:\S+[시군]\s+\S+구|\S+[시군구])"
+REGION = r"서울특별시|경기도|인천광역시"
+ROAD = re.compile(
+    rf"^((?:{REGION})\s+{DISTRICT}(?:\s+\S+[읍면])?\s+\S+(?:대로|로|길)\s+\d+(?:-\d+)?)(?=[(,\s]|$)"
+)
+SIGUNGU = re.compile(rf"^(?:{REGION})\s+({DISTRICT})\s")
 MEAL_UPTE = (
     "한식",
     "일식",
@@ -21,7 +25,7 @@ MEAL_UPTE = (
     "분식",
     "패밀리레스트랑",
 )
-CAFE_UPTE = ("커피숍", "까페")
+CAFE_UPTE = ("커피숍", "까페", "카페")
 
 
 def road_key(address):

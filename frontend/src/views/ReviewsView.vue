@@ -8,6 +8,7 @@ import { messageOf } from '@/utils/errors'
 import ReviewCard from '@/components/reviews/ReviewCard.vue'
 import ReviewForm from '@/components/reviews/ReviewForm.vue'
 import PlacePicker from '@/components/reviews/PlacePicker.vue'
+import PlacePhoto from '@/components/common/PlacePhoto.vue'
 const route = useRoute(),
   auth = useAuthStore()
 const size = ref(''),
@@ -57,14 +58,17 @@ watch(
 )
 </script>
 <template>
-  <div class="actions between heading">
-    <h1>방문 후기</h1>
-    <RouterLink v-if="!focused" class="outline" to="/reviews/new">후기 쓰기</RouterLink>
+  <div class="actions between heading page-head">
+    <div>
+      <h1>방문 후기</h1>
+      <p class="sub">다른 보호자가 반려견과 다녀온 경험을 크기와 마릿수별로 찾아보세요.</p>
+    </div>
+    <RouterLink v-if="!focused" class="primary" to="/reviews/new">후기 쓰기</RouterLink>
     <RouterLink v-else class="link" to="/reviews">후기 목록 →</RouterLink>
   </div>
   <div class="columns reviews-layout" :class="{ focused }">
     <section class="stack" :aria-busy="busy">
-      <div class="card stack">
+      <div class="review-filters stack">
         <div class="actions between">
           <fieldset class="choices">
             <legend class="sr-only">강아지 크기</legend>
@@ -75,7 +79,9 @@ watch(
               <input type="radio" name="size" :value="k" v-model="size" />{{ n }}
             </label>
           </fieldset>
-          <label class="inline"><input type="checkbox" v-model="multi" />여러 마리</label>
+          <label class="inline multi-toggle"
+            ><input type="checkbox" v-model="multi" />여러 마리</label
+          >
         </div>
         <PlacePicker label="장소 필터" v-model="place" />
       </div>
@@ -104,9 +110,10 @@ watch(
     </section>
     <div class="review-side">
       <ReviewForm v-if="auth.isLoggedIn" :key="route.fullPath" />
-      <div v-else class="card stack">
-        <h2>후기 쓰기</h2>
-        <p>함께 간 강아지를 고르고 다른 보호자에게 방문 경험을 알려 주세요.</p>
+      <div v-else class="card stack write-invite">
+        <PlacePhoto :place="{ id: 274, name: '송도도그파크', kind: 'attraction' }" />
+        <h2>다녀온 곳을 알려 주세요</h2>
+        <p>함께 간 강아지를 고르고 다른 보호자에게 방문 경험을 들려주세요.</p>
         <RouterLink class="primary" to="/reviews/new">로그인하고 후기 쓰기</RouterLink>
       </div>
     </div>

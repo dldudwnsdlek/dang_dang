@@ -1,12 +1,44 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, inject, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { authApi } from '@/api/auth'
+import { dogsApi } from '@/api/dogs'
 import { useAuthStore } from '@/stores/auth'
+import { useDogsStore } from '@/stores/dogs'
 import { messageOf, safeNext } from '@/utils/errors'
+import { SIZE_LABEL, sizeClass } from '@/utils/size'
 const auth = useAuthStore(),
+  dogs = useDogsStore(),
   route = useRoute(),
   router = useRouter()
+const notify = inject('notify', () => {})
+// 가입할 때 함께 등록하는 강아지는 선택이다. 이름과 몸무게를 모두 적은 줄만 보낸다.
+let rowKey = 0
+const newDog = () => ({ key: ++rowKey, name: '', weight: '' })
+const dogRows = ref([newDog()])
+const validWeight = (w) => w !== '' && Number(w) >= 0.5 && Number(w) <= 99.9
+function removeDog(index) {
+  dogRows.value.splice(index, 1)
+  if (!dogRows.value.length) dogRows.value.push(newDog())
+}
+async function registerDogs() {
+  const rows = dogRows.value.filter((d) => d.name && validWeight(d.weight))
+  let failed = 0
+  for (const dog of rows) {
+    try {
+      await dogsApi.create({
+        name: dog.name,
+        weight_kg: Number(dog.weight),
+        breed: '',
+        profile: {},
+      })
+    } catch {
+      failed++
+    }
+  }
+  if (rows.length) await dogs.load().catch(() => {})
+  return failed
+}
 const email = ref(''),
   nickname = ref(''),
   password = ref(''),
@@ -32,7 +64,10 @@ async function submit() {
       registered = true
     }
     await auth.login(email.value, password.value)
+    const failed = signup.value ? await registerDogs() : 0
     await router.replace(next.value)
+    if (failed)
+      notify(`강아지 ${failed}마리를 등록하지 못했어요. 내 강아지에서 다시 등록해 주세요.`)
   } catch (e) {
     const data = e.response?.data
     const fields = data?.detail
@@ -55,59 +90,119 @@ async function submit() {
 }
 </script>
 <template>
-  <form class="card narrow stack" @submit.prevent="submit">
-    <h1>{{ signup ? '회원가입' : '로그인' }}</h1>
-    <p v-if="next === '/courses/new'" class="note">
-      만든 코스는 그대로 남아 있어요. 로그인 후 저장할 수 있어요.
-    </p>
-    <label
-      >이메일<input
-        type="email"
-        :aria-invalid="!!errors.email"
-        aria-describedby="email-error"
-        required
-        autocomplete="username"
-        v-model.trim="email"
-      /><small class="error" id="email-error" role="alert">{{ errors.email }}</small></label
-    >
-    <label v-if="signup"
-      >닉네임<input
-        name="nickname"
-        :aria-invalid="!!errors.nickname"
-        aria-describedby="nickname-error"
-        required
-        maxlength="20"
-        autocomplete="nickname"
-        v-model.trim="nickname"
-      /><small class="error" id="nickname-error" role="alert">{{ errors.nickname }}</small></label
-    >
-    <label
-      >비밀번호<input
-        ref="passwordField"
-        v-model="password"
-        type="password"
-        :class="{ 'login-shake': shaking }"
-        @animationend.self="shaking = false"
-        :aria-invalid="!!(errors.password || errors.credentials)"
-        :aria-describedby="errors.credentials ? 'login-error' : 'password-error'"
-        :minlength="signup ? 8 : 1"
-        :placeholder="signup ? '8자 이상' : ''"
-        :autocomplete="signup ? 'new-password' : 'current-password'"
-        required
-      /><small id="password-error" role="alert" class="error">{{ errors.password }}</small></label
-    >
-    <p id="login-error" :class="errors.general ? 'error' : 'sr-only'" role="alert">
-      {{ errors.general }}
-    </p>
-    <button class="primary" :aria-disabled="busy" :disabled="signup && busy">
-      {{ signup ? '가입하고 시작하기' : '로그인' }}
-    </button>
-    <RouterLink
-      class="link centered"
-      :to="{ path: signup ? '/login' : '/signup', query: { next } }"
-      >{{ signup ? '이미 계정이 있어요 · 로그인' : '처음 오셨나요? 회원가입' }}</RouterLink
-    >
-  </form>
+  <div class="auth-layout">
+    <form class="auth-form stack" @submit.prevent="submit">
+      <h1>{{ signup ? '회원가입' : '로그인' }}</h1>
+      <p class="sub">
+        {{
+          signup
+            ? '가입하면 만든 코스를 저장하고 지난 나들이에 후기를 남길 수 있어요.'
+            : '저장한 코스와 후기가 이 계정에 모여 있어요.'
+        }}
+      </p>
+      <p v-if="next === '/courses/new'" class="note">
+        만든 코스는 그대로 남아 있어요. 로그인 후 저장할 수 있어요.
+      </p>
+      <label
+        >이메일<input
+          type="email"
+          :aria-invalid="!!errors.email"
+          aria-describedby="email-error"
+          required
+          autocomplete="username"
+          v-model.trim="email"
+        /><small class="error" id="email-error" role="alert">{{ errors.email }}</small></label
+      >
+      <label v-if="signup"
+        >닉네임<input
+          name="nickname"
+          :aria-invalid="!!errors.nickname"
+          aria-describedby="nickname-error"
+          required
+          maxlength="20"
+          autocomplete="nickname"
+          v-model.trim="nickname"
+        /><small class="error" id="nickname-error" role="alert">{{ errors.nickname }}</small></label
+      >
+      <label
+        >비밀번호<input
+          ref="passwordField"
+          v-model="password"
+          type="password"
+          :class="{ 'login-shake': shaking }"
+          @animationend.self="shaking = false"
+          :aria-invalid="!!(errors.password || errors.credentials)"
+          :aria-describedby="errors.credentials ? 'login-error' : 'password-error'"
+          :minlength="signup ? 8 : 1"
+          :placeholder="signup ? '8자 이상' : ''"
+          :autocomplete="signup ? 'new-password' : 'current-password'"
+          required
+        /><small id="password-error" role="alert" class="error">{{ errors.password }}</small></label
+      >
+      <fieldset v-if="signup" class="signup-dogs">
+        <legend>함께할 강아지 <span class="fine">선택</span></legend>
+        <p class="fine">
+          등록하면 홈에서 강아지 이름으로 인사해요. 나중에 내 강아지에서 추가해도 돼요.
+        </p>
+        <div v-for="(dog, index) in dogRows" :key="dog.key" class="signup-dog">
+          <label
+            >이름<input
+              v-model.trim="dog.name"
+              :name="'dog-name-' + index"
+              maxlength="20"
+              placeholder="코코"
+              :required="dog.weight !== ''"
+          /></label>
+          <label
+            >몸무게<span class="weight-field"
+              ><input
+                v-model="dog.weight"
+                :name="'dog-weight-' + index"
+                type="number"
+                inputmode="decimal"
+                min="0.5"
+                max="99.9"
+                step="0.1"
+                placeholder="5.0"
+                :required="dog.name !== ''"
+              /><span aria-hidden="true">kg</span></span
+            ></label
+          >
+          <span class="size-hint">{{
+            validWeight(dog.weight) ? SIZE_LABEL[sizeClass(dog.weight)] : ''
+          }}</span>
+          <button
+            v-if="dogRows.length > 1 || dog.name || dog.weight"
+            type="button"
+            class="link"
+            :aria-label="(dog.name || index + 1 + '번째 강아지') + ' 빼기'"
+            @click="removeDog(index)"
+          >
+            빼기
+          </button>
+        </div>
+        <button
+          v-if="dogRows.length < 10"
+          type="button"
+          class="outline add-dog"
+          @click="dogRows.push(newDog())"
+        >
+          + 한 마리 더
+        </button>
+      </fieldset>
+      <p id="login-error" :class="errors.general ? 'error' : 'sr-only'" role="alert">
+        {{ errors.general }}
+      </p>
+      <button class="primary" :aria-disabled="busy" :disabled="signup && busy">
+        {{ signup ? '가입하고 시작하기' : '로그인' }}
+      </button>
+      <RouterLink
+        class="link centered"
+        :to="{ path: signup ? '/login' : '/signup', query: { next } }"
+        >{{ signup ? '이미 계정이 있어요 · 로그인' : '처음 오셨나요? 회원가입' }}</RouterLink
+      >
+    </form>
+  </div>
 </template>
 
 <style scoped>

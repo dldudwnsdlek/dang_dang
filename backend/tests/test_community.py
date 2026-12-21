@@ -103,9 +103,9 @@ def test_likes_reports_and_public_score(body, jihyun_api, teo_api, api, django_u
     assert teo_api.delete(path + "like/").status_code == 204
     assert teo_api.post(path + "reports/", {"reason": "도배"}).status_code == 201
     assert teo_api.post(path + "reports/", {"reason": "도배"}).status_code == 409
-    from courses.services.planning import seoul
+    from courses.services.planning import course_places
 
-    assert seoul().get(pk=body["place_id"]).rating_count == 1
+    assert course_places("서울").get(pk=body["place_id"]).rating_count == 1
     for i in range(2):
         api.force_authenticate(
             django_user_model.objects.create_user(
@@ -114,4 +114,4 @@ def test_likes_reports_and_public_score(body, jihyun_api, teo_api, api, django_u
         )
         assert api.post(path + "reports/", {"reason": "도배"}).status_code == 201
     assert api.get(path).status_code == 404 and api_count(api) == 0
-    assert seoul().get(pk=body["place_id"]).rating_count == 0
+    assert course_places("서울").get(pk=body["place_id"]).rating_count == 0
