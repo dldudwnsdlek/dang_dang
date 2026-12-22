@@ -14,6 +14,13 @@ export function messageOf(error) {
   return MESSAGES[data?.code] ?? data?.message ?? '잠시 뒤에 다시 시도해 주세요.'
 }
 
+/** 저장하지 못한 이유. 입력을 고쳐야 하면 어느 칸이 왜 안 됐는지 서버의 설명을 그대로 보여 준다. */
+export function reasonOf(error) {
+  const { status, data } = error?.response ?? {}
+  const reasons = status === 400 ? Object.values(data?.detail ?? {}).flat() : []
+  return reasons.join(' ') || messageOf(error)
+}
+
 /** 로그인 뒤 돌아갈 주소. 우리 사이트 안의 주소(/로 시작)만 허용해요 — 남의 사이트로 보내는 공격을 막아요 */
 export function safeNext(next) {
   return typeof next === 'string' &&

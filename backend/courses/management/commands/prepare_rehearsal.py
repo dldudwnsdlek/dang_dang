@@ -9,7 +9,7 @@ from django.db import transaction
 
 from accounts.models import User
 from ai.models import RehearsalAccount
-from courses.services import rehearsal, saved
+from courses.services import rehearsal
 from dogs.models import Dog
 
 
@@ -19,7 +19,7 @@ class Command(BaseCommand):
     @transaction.atomic
     def handle(self, **options):
         rehearsal.require_rehearsal()
-        request_key = f"rehearsal-past-{rehearsal.visit_day(True)}"
+        request_key = f"rehearsal-past-{rehearsal.past_day()}"
         email = settings.DEMO_EMAIL
         user = User.objects.filter(email__iexact=email).first()
         if user:
@@ -48,34 +48,12 @@ class Command(BaseCommand):
             RehearsalAccount.objects.create(user=user)
             for name, weight in [("콩이", 5), ("보리", 15)]:
                 Dog.objects.create(owner=user, name=name, weight_kg=weight)
-        scenario = rehearsal.scenario(past=True)
-        if not scenario:
+        plan = rehearsal.past_plan()
+        if not plan:
             raise CommandError(
                 "시연 공원과 식당, 야외 카페를 찾지 못했어요. fixture와 영업일을 확인해 주세요."
             )
-        _, result = scenario
-        data = {
-            k: result[k]
-            for k in (
-                "region",
-                "tags",
-                "area",
-                "visit_date",
-                "start_time",
-                "radius_km",
-                "include_unverified",
-                "cafe_area",
-            )
-        }
-        data.update(
-            title="콩이와 보리의 주말 산책",
-            base_place_id=result["base_place"]["id"],
-            items=[
-                dict(order=i["order"], place_id=i["place"]["id"], time=i["time"], area=i["area"])
-                for i in result["items"]
-            ],
-        )
-        course, _ = saved.save(user, data, request_key, weather=result["weather"])
+        course = rehearsal.save_plan(user, plan, "콩이와 보리의 주말 산책", request_key)
         self.stdout.write(
             f"지난 코스 준비 완료 · {course.visit_date} · {course.radius_km}km · {course.items.count()}곳 · 후기 미작성"
         )

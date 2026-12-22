@@ -16,6 +16,7 @@ Table accounts_user {
 }
 
 Table dogs_dog {
+  "photo" varchar(100)
   "id" bigint [pk, not null]
   "owner_id" bigint [not null]
   "name" varchar(20) [not null]
@@ -245,3 +246,57 @@ Ref: community_like.user_id > accounts_user.id [delete: cascade]
 Ref: community_like.review_id > community_review.id [delete: cascade]
 Ref: community_report.user_id > accounts_user.id [delete: cascade]
 Ref: community_report.review_id > community_review.id [delete: cascade]
+
+Table community_coursepost {
+  "id" bigint [pk, not null]
+  "course_id" bigint [unique, not null]
+  "intro" varchar(60) [not null]
+  "dogs" text [not null]
+  "has_small" boolean [not null]
+  "has_medium" boolean [not null]
+  "has_large" boolean [not null]
+  "hidden" boolean [not null]
+  "created_at" timestamp [not null]
+}
+
+Table community_recommendedcourse {
+  "id" bigint [pk, not null]
+  "author_id" bigint
+  "title" varchar(50) [not null]
+  "content" text [not null]
+  "dogs" text [not null]
+  "has_small" boolean [not null]
+  "has_medium" boolean [not null]
+  "has_large" boolean [not null]
+  "hidden" boolean [not null]
+  "created_at" timestamp [not null]
+  "updated_at" timestamp [not null]
+}
+
+Table community_recommendedstop {
+  "id" bigint [pk, not null]
+  "course_id" bigint [not null]
+  "place_id" bigint [not null]
+  "order" smallint [not null]
+  indexes {
+    (course_id, order) [unique]
+    (course_id, place_id) [unique]
+  }
+}
+
+Table community_favorite {
+  "id" bigint [pk, not null]
+  "user_id" bigint [not null]
+  "course_id" bigint [not null]
+  "created_at" timestamp [not null]
+  indexes {
+    (user_id, course_id) [unique]
+  }
+}
+
+Ref: community_coursepost.course_id - courses_course.id
+Ref: community_recommendedcourse.author_id > accounts_user.id
+Ref: community_recommendedstop.course_id > community_recommendedcourse.id
+Ref: community_recommendedstop.place_id > places_place.id
+Ref: community_favorite.user_id > accounts_user.id
+Ref: community_favorite.course_id > community_recommendedcourse.id

@@ -61,7 +61,9 @@ beforeEach(async () => {
   localStorage.clear()
   requests.length = 0
   const data = {
-    '/places/recommendations/': { results: [street, { ...street, id: 10, name: '가천박물관' }] },
+    '/places/recommendations/': {
+      results: [street, { ...street, id: 10, name: '가천박물관', tags: ['문화'] }],
+    },
     '/courses/recommendations/': plan,
     '/weather/forecast/': { available: false },
     '/reviews/': { results: [], count: 0 },
@@ -117,18 +119,47 @@ it('제목의 낱말은 새로고침한 뒤 한 번만 차례로 올라오고 �
   expect(wrapper.find('h1 .word').exists()).toBe(false)
 })
 
-it('추천 여행지는 확인할 점과 출처를 글자로 보여 주고 고르면 그곳에서 출발하는 일정을 요청한다', async () => {
+it('추천 여행지에는 이름과 위치, 분류만 적고 고르면 그곳에서 출발하는 일정을 요청한다', async () => {
   const rows = wrapper.findAll('.picks li')
-  expect(rows.map((row) => row.get('h3').text())).toEqual(['보정동카페거리', '가천박물관'])
-  expect(rows[0].get('.badge').text()).toBe('확인 필요 · 구역 미확인')
-  expect(rows[0].text()).toContain('자료가 2년 넘게 오래됐어요. 방문 전에 확인해 주세요.')
-  expect(rows[0].text()).toContain('용인시 기흥구 · 산책 · 한국문화정보원 · 자료 작성 2024-03-24')
+  const words = (row) => row.text().replace(/\s+/g, ' ')
+  expect(rows.map(words)).toEqual([
+    '1보정동카페거리경기 용인시 기흥구 산책',
+    '2가천박물관경기 용인시 기흥구 문화',
+  ])
   expect(wrapper.find('.picks .place-photo').exists()).toBe(false)
-  expect(wrapper.findAll('.picks .kind-tile.icon')).toHaveLength(2)
   await rows[0].get('h3 button').trigger('click')
   await flushPromises()
   const request = requests.find(({ url }) => url === '/courses/recommendations/')
   expect(JSON.parse(request.data).base_place_id).toBe(8)
+})
+
+it('요청 상자 위에는 ‘AI와 함께해요’만 적고 시연 도구와 오래된 자료, 사진 출처 칸을 두지 않는다', () => {
+  expect(wrapper.get('.hero-form label').text()).toBe('AI와 함께해요')
+  expect(wrapper.find('.hero-form input[type=checkbox][value=""]').exists()).toBe(false)
+  for (const word of ['시연', '오래된 자료', '안돌오름']) {
+    expect(wrapper.text()).not.toContain(word)
+  }
+  const asked = requests.find(({ url }) => url === '/places/recommendations/')
+  expect(asked.params.has('include_unverified')).toBe(false)
+})
+
+it('여행지를 정하기 전에는 지역 날씨를, 정한 뒤에는 그곳의 날씨만 짧게 보여 준다', async () => {
+  const regions = requests.filter(({ url }) => url === '/weather/forecast/')
+  expect(regions.map(({ params }) => params.region)).toEqual(['서울', '인천', '경기'])
+  expect(wrapper.get('.today-weather h2').text()).toBe('오늘 날씨')
+  const reply = http.defaults.adapter
+  const hour = { time: '10:00', base: '2026-12-22T05:00:00+09:00', tmp: 4, pop: 10, pty: 0, sky: 1 }
+  const weather = { available: true, source: '시연용 예보', base: hour.base, hours: [hour] }
+  http.defaults.adapter = (config) =>
+    config.url === '/courses/recommendations/'
+      ? Promise.resolve({ config, status: 200, data: { ...plan, weather } })
+      : reply(config)
+  await wrapper.get('form.trip').trigger('submit')
+  await flushPromises()
+  expect(wrapper.find('.today-weather').exists()).toBe(false)
+  const forecast = wrapper.get('.home-result .forecast')
+  expect(forecast.get('.forecast-head').text()).toBe('보정동카페거리 날씨')
+  expect(forecast.text()).not.toMatch(/시연|발표|기상청/)
 })
 
 it('추천 결과는 댕댕 코스와 같은 시간표로 놓고 목록에서 가리킨 곳을 지도에 알린다', async () => {

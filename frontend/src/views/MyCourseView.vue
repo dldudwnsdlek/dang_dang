@@ -5,7 +5,7 @@ import { coursesApi } from '@/api/courses'
 import { longDate } from '@/utils/date'
 import { messageOf } from '@/utils/errors'
 import { useSlidingPill } from '@/utils/motion'
-import { kinds } from '@/utils/trip'
+import { placeAt, postLink } from '@/utils/community'
 import PlacePhoto from '@/components/common/PlacePhoto.vue'
 const route = useRoute(),
   router = useRouter()
@@ -18,8 +18,6 @@ const tablist = ref(null)
 const selectedTab = '[aria-selected="true"]'
 useSlidingPill(tablist, selectedTab, status)
 
-// 목록 응답에는 장소 이름만 있다. 종류는 방문 순서로 정해져 있다(1 여행지 · 2 식당 · 3 카페).
-const stops = Object.keys(kinds)
 const fan = (index, count) => {
   const offset = index - (count - 1) / 2
   return { '--o': offset, '--d': Math.abs(offset), zIndex: count - index }
@@ -105,7 +103,7 @@ watch(
           <PlacePhoto
             v-for="(i, n) in c.items"
             :key="i.order"
-            :place="{ ...i.place, kind: stops[i.order - 1] }"
+            :place="placeAt(i)"
             size="sm"
             :style="fan(n, c.items.length)"
           />
@@ -134,6 +132,9 @@ watch(
             >
           </li>
         </ol>
+        <RouterLink v-if="status === 'past'" class="link" :to="postLink(c)">{{
+          c.post_id ? '공개한 코스 보기' : '커뮤니티에 공개하기'
+        }}</RouterLink>
       </article>
       <div class="actions" v-if="result?.count > 20">
         <button class="outline" :disabled="!result.previous" @click="go(page - 1)">이전</button>

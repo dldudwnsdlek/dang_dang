@@ -31,7 +31,9 @@ class CourseViewSet(mixins.DestroyModelMixin, viewsets.GenericViewSet):
     serializer_class = serializers.SaveCourse
     throttle_classes = [RecommendationThrottle]
     throttle_scope = None
-    queryset = Course.objects.select_related("preference", "base_place", "owner").prefetch_related(
+    queryset = Course.objects.select_related(
+        "preference", "base_place", "owner", "post"
+    ).prefetch_related(
         Prefetch("items", queryset=CourseItem.objects.select_related("place__policy"))
     )
     lookup_value_regex = r"\d+"
@@ -78,6 +80,7 @@ class CourseViewSet(mixins.DestroyModelMixin, viewsets.GenericViewSet):
                     "id": c.id,
                     "title": c.title,
                     "visit_date": c.visit_date,
+                    "post_id": saved.post_id(c),
                     "items": [
                         {
                             "order": i.order,

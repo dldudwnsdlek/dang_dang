@@ -1,4 +1,16 @@
-import { areas, sources } from '@/utils/trip'
+import { areas, kinds, sources } from '@/utils/trip'
+
+/** 한눈에 고르는 분류. 여행지는 산책과 문화로 나누고 식당과 카페는 종류를 그대로 쓴다. */
+export function category({ kind, tags = [] }) {
+  if (kind !== 'attraction') return kinds[kind]
+  return tags.includes('문화') && !tags.includes('산책') ? '문화' : '산책'
+}
+
+export const locationOf = ({ sido, sigungu }) => [sido, sigungu].filter(Boolean).join(' ')
+
+/** 지도에 순서 번호와 구간 거리를 그릴 때 쓰는 값 */
+export const markersOf = (items = []) =>
+  items.map(({ place, order, leg_m }) => ({ ...place, order, leg_m }))
 
 const verdicts = { ok: '조건 충족', check: '확인 필요', no: '조건 불일치' }
 const UNKNOWN = ' 미확인'

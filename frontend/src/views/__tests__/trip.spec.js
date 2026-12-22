@@ -8,6 +8,12 @@ import { readFileSync } from 'node:fs'
 import { routes, authGuard } from '@/router'
 import { safeNext } from '@/utils/errors'
 
+// 사진을 줄이는 일은 브라우저의 그림판이 맡는다. 여기서는 고른 파일을 그대로 보낸다.
+vi.mock('@/utils/photo', async (load) => ({
+  ...(await load()),
+  shrinkPhoto: async (file) => file,
+}))
+
 const place = {
   id: 7,
   name: '느티공원',
@@ -95,7 +101,7 @@ it('상단바 맨 앞에 홈 탭을, 로그인 옆에 회원가입을 둔다', a
     '홈',
     '장소 찾기',
     '댕댕 코스',
-    '방문 후기',
+    '커뮤니티',
     '내 코스',
   ])
   const actions = wrapper.findAll('.user-actions a')
@@ -356,7 +362,7 @@ it.each(['/courses/new'])(
 
 it('요청 양식은 적을 내용을 묻고 구역을 고르지 않아도 되는 것으로 보여 준다', async () => {
   await visit('/courses/new')
-  expect(wrapper.get('.ask-label').text()).toBe('가고 싶은 나들이를 적어 주세요')
+  expect(wrapper.get('.ask-label').text()).toBe('AI와 함께해요')
   expect(wrapper.findAll('.trip fieldset label').map((el) => el.text())).toEqual([
     '산책',
     '자연',
@@ -497,7 +503,9 @@ it('댕댕 코스는 조건과 날짜를 한 줄로 줄이고 추천 이유와 �
   expect(bar.get('summary').text()).toMatch(/수도권 전체 · 반경 1km.*미리 보기.*조건 수정$/s)
   expect(bar.get('summary strong').text()).toBe(longDate(visit_date))
   expect(bar.find('form.trip').exists()).toBe(true)
-  expect(wrapper.get('.forecast-head').text()).toContain(`기상청 ${longDate(visit_date)} 08:00 발표`)
+  expect(wrapper.get('.forecast-head').text()).toContain(
+    `기상청 ${longDate(visit_date)} 08:00 발표`,
+  )
   expect(wrapper.get('.plan-reason').text()).toBe(
     'AI 추천 식당은 느티공원에서 직선 320m 안에 있어요.',
   )
@@ -644,6 +652,58 @@ it('가입할 때 이름과 몸무게를 모두 적은 강아지만 등록하고
     expect(wrapper.get('h1').text()).toBe('오늘 코코와 함께 어디로 떠나볼까요?'),
   )
 })
+it.each([true, false])(
+  '가입할 때 고른 사진은 강아지를 등록한 뒤 올리고, 올리지 못해도 강아지는 남긴다 (성공 %s)',
+  async (works) => {
+    await visit('/signup?next=/')
+    const sent = []
+    const adapter = http.defaults.adapter
+    http.defaults.adapter = async (config) => {
+      if (config.url === '/auth/signup/') return { config, status: 201, data: {} }
+      if (config.url.startsWith('/dogs/') && config.method !== 'get') {
+        sent.push([config.method, config.url, config.data])
+        if (config.method === 'patch' && !works) throw new Error('offline')
+        return { config, status: 200, data: { id: 5 } }
+      }
+      return adapter(config)
+    }
+    URL.createObjectURL = () => 'blob:coco'
+    URL.revokeObjectURL = () => {}
+    try {
+      await wrapper.get('input[type=email]').setValue('new@example.org')
+      await wrapper.get('input[name=nickname]').setValue('보호자')
+      await wrapper.get('input[type=password]').setValue('validpassword')
+      const name = wrapper.get('input[name=dog-name-0]')
+      expect(name.attributes('required')).toBeUndefined()
+      const picker = wrapper.get('.signup-dog input[type=file]')
+      const photo = new File(['사진'], 'coco.jpg', { type: 'image/jpeg' })
+      Object.defineProperty(picker.element, 'files', { value: [photo] })
+      await picker.trigger('change')
+      // 사진만 고르고 이름을 비워 두면 등록할 수 없으므로 그때부터 이름과 몸무게를 묻는다.
+      expect(name.attributes('required')).toBeDefined()
+      await name.setValue('코코')
+      await wrapper.get('input[name=dog-weight-0]').setValue('31')
+      expect(wrapper.get('.signup-dog .size-hint').text()).toBe('대형견')
+      await wrapper.get('form').trigger('submit')
+      await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/'))
+      await flushPromises()
+      expect(sent.map(([method, url]) => method + url)).toEqual(['post/dogs/', 'patch/dogs/5/'])
+      expect(JSON.parse(sent[0][2])).toEqual({
+        name: '코코',
+        weight_kg: 31,
+        breed: '',
+        profile: {},
+      })
+      expect(sent[1][2].get('photo').size).toBe(photo.size)
+      expect(wrapper.find('.toast').exists()).toBe(!works)
+      expect(wrapper.text().includes('사진 1장을 올리지 못했어요.')).toBe(!works)
+    } finally {
+      delete URL.createObjectURL
+      delete URL.revokeObjectURL
+    }
+  },
+)
+
 it('강아지 편집 주소에 등록 정보를 채운다', async () => {
   localStorage.setItem('refresh', 'R')
   await visit('/')
@@ -690,7 +750,7 @@ it('더 늦게 응답한 첫 요청이나 실패한 재추천은 최신 초안�
   expect(store.error).toBeTruthy()
 })
 
-it('오래된 여행지 상세에서 직접 포함을 선택한 뒤 해당 장소로 코스를 시작한다', async () => {
+it('자료가 오래된 여행지에서도 따로 고르는 칸 없이 코스를 시작한다', async () => {
   const originalAdapter = http.defaults.adapter
   http.defaults.adapter = async (config) => {
     if (config.url === '/places/7/')
@@ -706,16 +766,13 @@ it('오래된 여행지 상세에서 직접 포함을 선택한 뒤 해당 장�
     return originalAdapter(config)
   }
   await visit('/places/7')
-  const include = wrapper.get('input[type=checkbox]')
-  expect(include.element.checked).toBe(false)
-  await include.setValue(true)
+  expect(wrapper.find('input[type=checkbox]').exists()).toBe(false)
   await wrapper.get('aside .primary').trigger('click')
   await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/courses/new'))
   const { useCourseStore } = await import('@/stores/course')
-  expect(useCourseStore().draft.params).toMatchObject({
-    include_unverified: true,
-    base_place_id: 7,
-  })
+  const { params } = useCourseStore().draft
+  expect(params.base_place_id).toBe(7)
+  expect(params).not.toHaveProperty('include_unverified')
 })
 
 it('후기 작성은 로그인 후 지난 코스 정보로 돌아간다', async () => {
@@ -865,7 +922,7 @@ it('느린 첫 검색에서만 장소 행 모양으로 기다리고, 필터 재�
   expect(count.text()).toBe('검색 결과 0곳')
   expect(results.attributes('aria-busy')).toBe('false')
   expect(results.classes()).not.toContain('refreshing')
-  expect(wrapper.text()).toContain('필터 모두 해제하기')
+  expect(wrapper.text()).toContain('검색어 지우기')
 })
 
 it('재검색 실패 시 기존 목록을 다시 선명하게 표시하고 바로 재시도할 수 있다', async () => {
@@ -1234,39 +1291,6 @@ it('AI 교체가 완료되면 대상 카드와 지도 목록만 갱신하고 되
   expect(wrapper.get('.map-index').text()).toContain('테라스')
   expect(wrapper.text()).not.toContain('이전: 테라스')
   expect(wrapper.get('.supplies-change').text()).toBe('준비물이 1개 바뀌었어요.')
-})
-
-it('시연 조건 채우기는 기준지와 반경만 준비하고 추천은 사용자가 직접 시작한다', async () => {
-  const previous = http.defaults.adapter
-  const form = {
-    region: '서울 성동구',
-    start_time: '10:00',
-    visit_date: '2026-12-26',
-    radius_km: 3,
-    include_unverified: true,
-    area: 'any',
-    tags: ['산책'],
-    message: '야외 카페',
-  }
-  let sent
-  http.defaults.adapter = async (config) => {
-    if (config.url === '/places/recommendations/')
-      return { config, status: 200, data: { results: [], demo: { base: place, form } } }
-    if (config.url === '/courses/recommendations/') sent = JSON.parse(config.data)
-    return previous(config)
-  }
-  await visit('/')
-  const status = wrapper.get('.hero-form [role=status]:not(.recommendation-status)')
-  expect(status.text()).toBe('')
-  await wrapper.get('button.fill-demo').trigger('click')
-  await flushPromises()
-  expect(status.text()).toContain('느티공원')
-  expect(wrapper.text()).toContain('느티공원')
-  expect(wrapper.get('input[type=date]').element.value).toBe('2026-12-26')
-  expect(sent).toBeUndefined()
-  await wrapper.get('form.trip').trigger('submit')
-  await flushPromises()
-  expect(sent).toMatchObject({ ...form, base_place_id: 7 })
 })
 
 it('지도와 공유, 프로필과 후기의 상태 영역은 알림이 없어도 남아 있다', async () => {

@@ -339,20 +339,72 @@ def test_demo_command_does_not_mix_with_actual_data(db):
         call_command("seed_demo_places")
 
 
-def test_stale_base_explains_opt_in_without_bypassing_required_area(api, places):
-    p = places["느티공원"]
-    PetPolicy.objects.filter(place=p).update(verified_at=None)
-    Place.objects.filter(pk=p.id).update(source_written_at="2020-01-01")
+@pytest.fixture
+def old_places(places):
+    PetPolicy.objects.update(verified_at=None)
+    Place.objects.update(source_written_at="2020-01-01")
+    return places
+
+
+def test_old_data_is_always_included_without_notice(api, jihyun_api, old_places):
+    p = old_places["느티공원"]
     body = dict(OPTIONS, base_place_id=p.id)
-    problem = post(api, body, "recommendations/")
-    assert problem.status_code == 422 and "오래된 자료도 포함" in problem.json()["message"]
-    assert post(api, dict(body, include_unverified=True), "recommendations/").status_code == 200
-    assert (
-        post(
-            api, dict(body, include_unverified=True, area="indoor"), "recommendations/"
-        ).status_code
-        == 422
-    )
+    plan = post(api, body, "recommendations/")
+    assert plan.status_code == 200 and len(plan.json()["items"]) == 3
+    assert {i["status"] for i in plan.json()["items"]} == {"ok"}
+    top = api.get(PLACES + "recommendations/", {"date": OPTIONS["visit_date"]}).json()
+    assert [r["id"] for r in top["results"]] == [p.id]
+    detail = f"{PLACES}{p.id}/"
+    assert len(api.get(detail + "nearby/?date=2026-12-26&time=14:00").json()["results"]) == 3
+    # 화면에는 따로 알리지 않지만 자료 작성일은 장소 정보에 그대로 남는다.
+    place = api.get(detail, {"date": "2026-12-26"}).json()
+    assert place["check"]["status"] == "ok" and place["source_written_at"] == "2020-01-01"
+    course = post(jihyun_api, save_body(old_places))
+    assert course.status_code == 201 and course.json()["include_unverified"]
+    texts = str([plan.json(), top, place, course.json()])
+    assert "STALE_DATA" not in texts and "오래" not in texts
+
+
+def test_old_data_does_not_bypass_other_rules(api, old_places):
+    body = dict(OPTIONS, base_place_id=old_places["느티공원"].id)
+    assert post(api, dict(body, area="indoor"), "recommendations/").status_code == 422
+    names = {p["name"] for p in api.get(PLACES).json()["results"]}
+    assert "달빛식당" not in names
+    # 자료 품질을 평가할 때만 예전 기준으로 가려낼 수 있다.
+    strict = post(api, dict(body, include_unverified=False), "recommendations/")
+    assert strict.status_code == 422
+
+
+def test_course_saved_without_old_data_follows_current_rule(jihyun_api, old_places):
+    from courses.models import Course, CourseItem
+
+    course = post(jihyun_api, save_body(old_places)).json()
+    path = f"{COURSES}{course['id']}/"
+    # 예전 규칙으로 저장한 기록을 재현한다.
+    Course.objects.update(include_unverified=False)
+    stale = {"code": "STALE_DATA", "text": "자료가 2년 넘게 오래됐어요. 방문 전에 확인해 주세요."}
+    unknown = {"code": "UNKNOWN_HOURS", "text": "토요일 영업시간을 확인해 주세요."}
+    for order, reasons, badges in ((1, [stale], []), (2, [unknown, stale], ["시간 미확인"])):
+        CourseItem.objects.filter(order=order).update(
+            status="check", check_result=dict(status="check", reasons=reasons, badges=badges)
+        )
+    items = jihyun_api.get(path).json()["items"]
+    assert (items[0]["status"], items[0]["check"]["reasons"]) == ("ok", [])
+    assert (items[1]["status"], items[1]["check"]["reasons"]) == ("check", [unknown])
+    options = jihyun_api.get(path + "items/3/alternatives/?area=indoor").json()["results"]
+    assert [r["place"]["name"] for r in options] == ["구름 카페"]
+
+
+def test_search_without_visit_time_ignores_opening_hours(api, places):
+    closed = {str(d): None for d in range(7)}
+    Place.objects.filter(name="구름 카페").update(hours=closed)
+    found = api.get(PLACES, {"q": "구름"}).json()["results"]
+    assert [p["check"]["status"] for p in found] == ["ok"]
+    # 방문일이나 시각을 보내면 영업시간까지 확인한다.
+    assert api.get(PLACES, {"q": "구름", "date": "2026-12-26"}).json()["count"] == 0
+    assert api.get(PLACES, {"q": "구름", "time": "12:00"}).json()["count"] == 0
+    unknown = api.get(PLACES, {"q": "나무집"}).json()["results"][0]["check"]
+    assert unknown["badges"] == ["구역 미확인"]
 
 
 def test_place_inquiry_uses_date_and_requested_area(api, places):

@@ -26,18 +26,10 @@ def demo(places, settings, monkeypatch):
     return park
 
 
-def test_auto_fill_is_opt_in_and_never_generates_past_itinerary(api, demo, settings):
-    url = PLACES + "recommendations/?date=2026-12-26"
-    with patch("django.utils.timezone.localdate", return_value=date(2026, 12, 19)):
-        data = api.get(url).json()["demo"]
-        assert data["form"]["visit_date"] == "2026-12-26"
-        assert data["base"]["id"] == demo.id
-        assert data["form"]["radius_km"] == 1
-        assert "items" not in data
-        response = post(api, dict(**data["form"], base_place_id=demo.id), "recommendations/")
-        assert response.status_code == 200 and len(response.json()["items"]) == 3
+def test_rehearsal_mode_adds_nothing_to_home_places(api, demo, settings):
+    data = api.get(PLACES + "recommendations/?date=2026-12-26").json()
+    assert list(data) == ["results"] and data["results"][0]["id"] == demo.id
     settings.DEBUG = False
-    assert "demo" not in api.get(url).json()
     with pytest.raises(CommandError):
         call_command("prepare_rehearsal")
     assert not User.objects.exists()
@@ -57,6 +49,30 @@ def test_past_trip_is_idempotent_and_not_a_review(demo, settings):
     assert u.courses.get().visit_date == date(2026, 12, 20)
     assert u.courses.get().items.count() == 3
     assert Place.objects.count() == counts and not u.is_staff
+
+
+def test_sample_community_stays_in_rehearsal_db(demo, api, settings, monkeypatch):
+    from community.management.commands import seed_community as sample
+    from community.models import CoursePost, RecommendedCourse, Review
+
+    review = {1: (5, "(예시) 걷기 좋았어요.")}
+    course = (demo.name, "콩보리맘", ["콩이"], 9, "콩이랑 산책", "다녀왔개!", review)
+    monkeypatch.setattr(sample, "COURSES", [course, ("없는 공원", *course[1:])])
+    picks = ("호두네", ["호두"], "함께한 곳", "", [demo.name, "구름 카페"])
+    monkeypatch.setattr(sample, "RECOMMENDED", [picks, (*picks[:4], ["없는 곳", demo.name])])
+    settings.DEMO_WEATHER = False
+    with pytest.raises(CommandError):
+        call_command("seed_community")
+    assert not User.objects.exists()
+    settings.DEMO_WEATHER = True
+    for _ in range(2):
+        call_command("seed_community")
+    counts = [m.objects.count() for m in (CoursePost, RecommendedCourse, Review)]
+    assert counts == [1, 1, 1] and User.objects.count() == 3
+    # 예시 회원으로는 로그인할 수 없다.
+    assert not any(user.has_usable_password() for user in User.objects.all())
+    card = api.get("/api/v1/community/courses/").json()["results"][0]
+    assert (card["title"], card["review_count"], card["rating"]) == ("콩이랑 산책", 1, 5.0)
 
 
 def test_demo_does_not_claim_existing_account(demo, jihyun, settings):
@@ -124,15 +140,3 @@ def test_widening_is_preview_only_until_owner_selects_confirmed_cafe(jihyun_api,
             new["order"],
         )
     assert options(1).status_code == 400 and CourseEdit.objects.count() == 1
-
-
-def test_alternate_preset_checks_for_two_distinct_cafes_without_guessing_area(demo, api, places):
-    from places.models import PetPolicy
-
-    path = PLACES + "recommendations/?date=2026-12-26"
-    data = api.get(path).json()
-    alt = data["indoor_practice"]
-    assert alt["form"]["area"] == "any" and "야외" not in alt["form"]["message"]
-    assert "items" not in alt
-    PetPolicy.objects.filter(place=places["구름 카페"]).update(area=None)
-    assert "indoor_practice" not in api.get(path).json()

@@ -26,7 +26,7 @@ watch(
   <section class="recent stack">
     <div class="actions between">
       <h2>{{ placeId ? '이 장소의 후기' : '최근 방문 후기' }}</h2>
-      <RouterLink class="link" :to="{ path: '/reviews', query: { place: placeId } }"
+      <RouterLink class="link" :to="{ path: '/community/reviews', query: { place: placeId } }"
         >후기 더 보기</RouterLink
       >
     </div>

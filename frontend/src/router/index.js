@@ -5,11 +5,46 @@ import HomeView from '@/views/HomeView.vue'
 
 // region: router
 export const routes = [
-  ...['/reviews', '/reviews/new', '/reviews/:reviewId/edit'].map((path, i) => ({
-    path,
-    name: ['reviews', 'review-new', 'review-edit'][i],
+  { path: '/community', name: 'community', component: () => import('@/views/CommunityView.vue') },
+  ...['courses', 'recommended'].map((board) => ({
+    path: '/community/' + board,
+    name: board === 'courses' ? 'course-posts' : 'recommended-courses',
+    component: () => import('@/views/CourseBoardView.vue'),
+  })),
+  {
+    path: '/community/courses/new',
+    name: 'course-post-new',
+    component: () => import('@/views/CoursePublishView.vue'),
+    meta: { requiresAuth: true },
+  },
+  {
+    path: '/community/courses/:postId(\\d+)',
+    name: 'course-post',
+    component: () => import('@/views/CoursePostView.vue'),
+  },
+  ...['new', ':id(\\d+)/edit'].map((path, i) => ({
+    path: '/community/recommended/' + path,
+    name: ['recommended-new', 'recommended-edit'][i],
+    component: () => import('@/views/RecommendedFormView.vue'),
+    meta: { requiresAuth: true },
+  })),
+  {
+    path: '/community/recommended/:id(\\d+)',
+    name: 'recommended-course',
+    component: () => import('@/views/RecommendedCourseView.vue'),
+  },
+  {
+    path: '/community/reviews',
+    name: 'reviews',
     component: () => import('@/views/ReviewsView.vue'),
-    meta: { requiresAuth: i > 0 },
+  },
+  // 예전 후기 목록 주소. 장소 조건 같은 쿼리는 그대로 넘어간다.
+  { path: '/reviews', redirect: '/community/reviews' },
+  ...['/reviews/new', '/reviews/:reviewId/edit'].map((path, i) => ({
+    path,
+    name: ['review-new', 'review-edit'][i],
+    component: () => import('@/views/ReviewFormView.vue'),
+    meta: { requiresAuth: true },
   })),
   {
     path: '/reviews/:reviewId',

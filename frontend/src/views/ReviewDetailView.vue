@@ -5,6 +5,7 @@ import { useAuthStore } from '@/stores/auth'
 import { messageOf } from '@/utils/errors'
 import { motionAllowed } from '@/utils/motion'
 import { reviewsApi } from '@/api/reviews'
+import BackLink from '@/components/common/BackLink.vue'
 import BurstDots from '@/components/common/BurstDots.vue'
 import ReviewCard from '@/components/reviews/ReviewCard.vue'
 const route = useRoute(),
@@ -72,7 +73,7 @@ function remove() {
   if (confirm('이 후기와 댓글을 삭제할까요?'))
     run(async () => {
       await reviewsApi.remove(id)
-      await router.replace('/reviews')
+      await router.replace('/community/reviews')
     })
 }
 function like() {
@@ -106,10 +107,8 @@ function report() {
 }
 </script>
 <template>
-  <div class="actions between heading">
-    <h1>방문 후기</h1>
-    <RouterLink class="link" to="/reviews">후기 목록</RouterLink>
-  </div>
+  <BackLink to="/community/reviews">장소 후기</BackLink>
+  <h1 class="heading">방문 후기</h1>
   <p v-if="error" class="error" role="alert">{{ error }}</p>
   <span class="sr-only" role="status">{{ reportMessage }}</span>
   <div v-if="review" class="columns">

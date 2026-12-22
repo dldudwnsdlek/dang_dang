@@ -52,7 +52,7 @@ function send() {
     @submit.prevent="!course.busy && !course.saving && emit('generate')"
   >
     <div class="ask">
-      <label class="ask-label" :for="messageId">가고 싶은 나들이를 적어 주세요</label>
+      <label class="ask-label" :for="messageId">AI와 함께해요</label>
       <div class="ask-box">
         <input
           :id="messageId"
@@ -131,9 +131,6 @@ function send() {
             >
           </div>
         </fieldset>
-        <label class="inline"
-          ><input type="checkbox" v-model="trip.form.include_unverified" />오래된 자료도 포함</label
-        >
       </div>
       <button class="primary cta" :aria-disabled="course.busy" :disabled="course.saving">
         {{ message || 'AI 일정 추천받기' }}

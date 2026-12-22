@@ -14,7 +14,9 @@ import { coursesApi } from '@/api/courses'
 import { messageOf } from '@/utils/errors'
 import { josa } from '@/utils/josa'
 import { longDate } from '@/utils/date'
-import { areas, distance, kinds, regionLabel } from '@/utils/trip'
+import { postLink } from '@/utils/community'
+import { markersOf } from '@/utils/place'
+import { areas, distance, kinds, regionLabel, today } from '@/utils/trip'
 import TripFilterBar from '@/components/TripFilterBar.vue'
 import CourseSlot from '@/components/CourseSlot.vue'
 import CourseSupplies from '@/components/CourseSupplies.vue'
@@ -37,9 +39,7 @@ const saved = ref(receipt?.data ?? null),
   rename = ref(''),
   renaming = ref(false)
 const plan = computed(() => (id ? saved.value : course.draft?.result))
-const markers = computed(() =>
-  plan.value?.items.map((i) => ({ ...i.place, order: i.order, leg_m: i.leg_m })),
-)
+const markers = computed(() => markersOf(plan.value?.items))
 const date = computed(() => plan.value?.visit_date || course.draft?.params.visit_date)
 // 미리 보기 일정과 다른 날을 고르면 그 날짜로 다시 추천받을 수 있게 한다.
 const dateChanged = computed(
@@ -380,6 +380,9 @@ async function swap(item, next, isUndo = false) {
   <div class="actions between heading">
     <h1 ref="heading" tabindex="-1">{{ id ? plan?.title || '저장한 코스' : '댕댕 코스' }}</h1>
     <div class="actions" v-if="saved">
+      <RouterLink v-if="saved.visit_date < today()" class="outline" :to="postLink(saved)">{{
+        saved.post_id ? '공개한 코스 보기' : '커뮤니티에 공개하기'
+      }}</RouterLink>
       <RouterLink to="/my/courses" class="link">내 코스 목록</RouterLink>
       <button class="outline" :disabled="editing" @click="renaming = !renaming">이름 수정</button>
       <button class="link" @click="change(true)" :disabled="editing">삭제</button>

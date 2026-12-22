@@ -96,7 +96,7 @@ def slot_condition(data, order, base=None, area=None):
         data["radius_km"],
         coord(base) if base else None,
         timezone.localdate(),
-        settings.POLICY_STALE_YEARS,
+        None if data["include_unverified"] else settings.POLICY_STALE_YEARS,
     )
 
 
@@ -222,11 +222,6 @@ def recommend(data, workflow=None):
         pk = data.get("base_place_id")
         if pk and not Place.objects.filter(pk=pk).exists():
             raise ApiError("PLACE_NOT_FOUND", "기준 여행지를 찾을 수 없어요.", 404)
-        if not data["include_unverified"] and bases({**data, "include_unverified": True}):
-            unavailable(
-                1,
-                "조건에 맞는 여행지의 자료가 오래됐어요. ‘오래된 자료도 포함’을 켜면 후보를 볼 수 있어요. 방문 전 동반 규정을 확인해 주세요.",
-            )
         unavailable(1)
     # 점수순으로 코스를 만들어 보고 식당·카페까지 세 칸을 처음 채우는 여행지를 택한다.
     # 그런 곳이 없으면 가장 많이 채운 곳, 칸 수가 같으면 점수가 높은 곳(max는 먼저 나온 것을 고른다).

@@ -1,121 +1,90 @@
 <script setup>
-import { ref, watch, onMounted } from 'vue'
-import { useRoute } from 'vue-router'
+// 장소 후기를 모두 보는 화면
+import { computed, ref, watch } from 'vue'
 import { reviewsApi } from '@/api/reviews'
-import { placesApi } from '@/api/places'
-import { useAuthStore } from '@/stores/auth'
-import { messageOf } from '@/utils/errors'
+import { countOf, useConditions, useLoad } from '@/utils/load'
+import { SIZE_LABEL } from '@/utils/size'
+import BoardHead from '@/components/community/BoardHead.vue'
+import FilterChips from '@/components/common/FilterChips.vue'
+import ListPager from '@/components/common/ListPager.vue'
+import LoadState from '@/components/common/LoadState.vue'
 import ReviewCard from '@/components/reviews/ReviewCard.vue'
-import ReviewForm from '@/components/reviews/ReviewForm.vue'
-import PlacePicker from '@/components/reviews/PlacePicker.vue'
-import PlacePhoto from '@/components/common/PlacePhoto.vue'
-const route = useRoute(),
-  auth = useAuthStore()
-const size = ref(''),
-  multi = ref(false),
-  ordering = ref('-created_at'),
-  page = ref(1)
-const result = ref(null),
-  error = ref(''),
-  place = ref(null),
-  busy = ref(false)
-const focused = route.name !== 'reviews'
-onMounted(async () => {
-  if (!focused && route.query.place) {
-    try {
-      place.value = await placesApi.detail(Number(route.query.place))
-    } catch (e) {
-      error.value = messageOf(e)
-    }
-  }
+const { condition, page, reset } = useConditions()
+const size = condition('size'),
+  multi = condition('multi'),
+  q = condition('q'),
+  place = condition('place'),
+  ordering = condition('ordering', '-created_at')
+const several = computed({
+  get: () => multi.value === 'true',
+  set: (on) => (multi.value = on ? 'true' : ''),
 })
-watch([size, multi, place, ordering], () => {
-  page.value = 1
+const filtered = computed(() => !!(size.value || multi.value || q.value || place.value))
+const list = useLoad(reviewsApi.list, () => ({
+  size: size.value || undefined,
+  multi: multi.value || undefined,
+  q: q.value || undefined,
+  place: place.value || undefined,
+  ordering: ordering.value,
+  page: page.value,
+}))
+// 장소 상세의 ‘후기 더 보기’로 오면 그 장소의 후기만 보여 준다.
+const placeName = computed(() => list.result?.results[0]?.place.name ?? '고른 장소')
+// 적는 동안에는 기다렸다가 잠시 멈추면 찾는다.
+const name = ref(q.value)
+watch(name, (text, _, cleanup) => {
+  const timer = setTimeout(() => (q.value = text.trim()), 240)
+  cleanup(() => clearTimeout(timer))
 })
-watch(
-  [size, multi, place, ordering, page],
-  async (_, __, cleanup) => {
-    let active = true
-    cleanup(() => (active = false))
-    busy.value = true
-    error.value = ''
-    try {
-      const data = await reviewsApi.list({
-        size: size.value || undefined,
-        multi: multi.value,
-        ordering: ordering.value,
-        place: place.value?.id,
-        page: page.value,
-      })
-      if (active) result.value = data
-    } catch (e) {
-      if (active) error.value = messageOf(e)
-    } finally {
-      if (active) busy.value = false
-    }
-  },
-  { immediate: true },
-)
+function clear() {
+  name.value = ''
+  reset()
+}
 </script>
 <template>
-  <div class="actions between heading page-head">
-    <div>
-      <h1>방문 후기</h1>
-      <p class="sub">다른 보호자가 반려견과 다녀온 경험을 크기와 마릿수별로 찾아보세요.</p>
-    </div>
-    <RouterLink v-if="!focused" class="primary" to="/reviews/new">후기 쓰기</RouterLink>
-    <RouterLink v-else class="link" to="/reviews">후기 목록</RouterLink>
+  <BoardHead />
+  <div class="actions board-filters">
+    <FilterChips v-model="size" legend="강아지 크기" :options="{ '': '전체', ...SIZE_LABEL }" />
+    <label class="inline multi-toggle"><input v-model="several" type="checkbox" />2마리 이상</label>
+    <input
+      v-model="name"
+      class="board-search"
+      type="search"
+      maxlength="100"
+      aria-label="장소 이름으로 검색"
+      placeholder="장소 이름으로 검색"
+      autocomplete="off"
+    />
+    <button
+      v-if="place"
+      type="button"
+      class="place-filter"
+      :aria-label="placeName + ' 후기만 보기 해제'"
+      @click="place = ''"
+    >
+      {{ placeName }}
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+    </button>
   </div>
-  <div class="columns reviews-layout" :class="{ focused }">
-    <section class="stack" :aria-busy="busy">
-      <div class="review-filters stack">
-        <div class="actions between">
-          <fieldset class="choices">
-            <legend class="sr-only">강아지 크기</legend>
-            <label
-              v-for="(n, k) in { '': '전체', small: '소형견', medium: '중형견', large: '대형견' }"
-              :key="k"
-            >
-              <input type="radio" name="size" :value="k" v-model="size" />{{ n }}
-            </label>
-          </fieldset>
-          <label class="inline multi-toggle"
-            ><input type="checkbox" v-model="multi" />여러 마리</label
-          >
-        </div>
-        <PlacePicker label="장소 필터" v-model="place" />
-      </div>
-      <div class="actions between">
-        <strong>후기 {{ result?.count ?? 0 }}개</strong>
-        <select class="sort" aria-label="정렬" v-model="ordering">
-          <option value="-created_at">최신순</option>
-          <option value="-like_count">좋아요순</option>
-        </select>
-      </div>
-      <p class="fine">방문 당시의 개인 경험이에요. 최신 동반 규정은 장소 상세에서 확인해 주세요.</p>
-      <p v-if="error" role="alert" class="error">{{ error }}</p>
-      <p v-else-if="!busy && !result?.count" class="note">
-        {{
-          place || size || multi
-            ? '선택한 조건의 후기가 없어요. 필터를 해제해 보세요.'
-            : '아직 후기가 없어요. 첫 나들이 이야기를 들려주세요.'
-        }}
-      </p>
-      <ReviewCard v-for="r in result?.results" :key="r.id" :review="r" />
-      <div class="actions" v-if="result?.count > 20">
-        <button class="outline" :disabled="busy || !result.previous" @click="page--">이전</button
-        >{{ page
-        }}<button class="outline" :disabled="busy || !result.next" @click="page++">다음</button>
-      </div>
-    </section>
-    <div class="review-side">
-      <ReviewForm v-if="auth.isLoggedIn" :key="route.fullPath" />
-      <div v-else class="card stack write-invite">
-        <PlacePhoto :place="{ id: 274, name: '송도도그파크', kind: 'attraction' }" />
-        <h2>다녀온 곳을 알려 주세요</h2>
-        <p>함께 간 강아지를 고르고 다른 보호자에게 방문 경험을 들려주세요.</p>
-        <RouterLink class="primary" to="/reviews/new">로그인하고 후기 쓰기</RouterLink>
-      </div>
-    </div>
+  <div class="actions between board-count">
+    <strong aria-live="polite">후기 {{ countOf(list) }}</strong>
+    <select v-model="ordering" class="sort" aria-label="정렬">
+      <option value="-created_at">최신순</option>
+      <option value="-like_count">좋아요순</option>
+    </select>
   </div>
+  <LoadState :state="list">
+    <template v-if="filtered">
+      고른 조건에 맞는 후기가 없어요.
+      <button type="button" class="link" @click="clear">조건 지우기</button>
+    </template>
+    <template v-else>아직 후기가 없어요. 첫 나들이 이야기를 들려주세요.</template>
+  </LoadState>
+  <div class="review-grid" :class="{ refreshing: list.slow }" :aria-busy="list.busy">
+    <ReviewCard v-for="review in list.result?.results" :key="review.id" :review="review" />
+  </div>
+  <ListPager v-model="page" :state="list" />
+  <p class="fine board-note">
+    방문 당시의 개인 경험이에요. 최신 동반 규정은 장소 상세에서 확인해 주세요.
+  </p>
 </template>

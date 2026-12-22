@@ -2,7 +2,7 @@
 // 사진이 없는 장소의 대표 이미지 자리. 종류마다 무늬와 그림을 달리해 목록에서 한눈에 구분한다.
 defineProps({
   kind: { type: String, default: 'attraction' },
-  size: { type: String, default: 'md' }, // banner · md · sm · icon
+  size: { type: String, default: 'md' }, // banner · tall · wide · md · sm · stop · icon
 })
 </script>
 <template>

@@ -90,9 +90,16 @@ def settings_for(course):
         **course.preference.preferences,
         "start_time": course.preference.start_time.strftime("%H:%M"),
         "visit_date": course.visit_date,
-        "include_unverified": course.include_unverified,
+        "include_unverified": True,  # 예전에 끄고 저장한 코스도 이제 오래된 자료를 함께 본다
         "radius_km": course.radius_km,
     }
+
+
+def current_check(check):
+    """예전에 저장한 판정에 남은 ‘자료가 오래됐어요’ 안내를 걷어 낸다."""
+    reasons = [r for r in check["reasons"] if r["code"] != "STALE_DATA"]
+    status = "ok" if check["status"] == "check" and not reasons else check["status"]
+    return {**check, "status": status, "reasons": reasons}
 
 
 def edits_left(course):
@@ -108,24 +115,33 @@ def version(course):
     return f'"{course.updated_at.isoformat()}"'
 
 
+def post_id(course):
+    """커뮤니티에 공개한 글의 번호. 공개하지 않았으면 None이다."""
+    post = getattr(course, "post", None)
+    return post.pk if post else None
+
+
 def render(course, weather=None):
-    items = [
-        dict(
-            order=i.order,
-            slot=i.slot,
-            time=i.visit_time.strftime("%H:%M"),
-            area=i.area,
-            status=i.status,
-            score=i.score,
-            score_detail=i.score_detail,
-            check=i.check_result,
-            place=PlaceSerializer(i.place).data,
-            distance_m=round(distance(course.base_place, i.place) * 1000),
+    items = []
+    for i in course.items.all():
+        check = current_check(i.check_result)
+        items.append(
+            dict(
+                order=i.order,
+                slot=i.slot,
+                time=i.visit_time.strftime("%H:%M"),
+                area=i.area,
+                status=check["status"],
+                score=i.score,
+                score_detail=i.score_detail,
+                check=check,
+                place=PlaceSerializer(i.place).data,
+                distance_m=round(distance(course.base_place, i.place) * 1000),
+            )
         )
-        for i in course.items.all()
-    ]
     return dict(
         id=course.id,
+        post_id=post_id(course),
         version=version(course),
         title=course.title,
         remaining_today=edits_left(course),
@@ -164,16 +180,13 @@ def choices(course, order, area=None, pk=None, weather=None, radius_km=None):
             others = [
                 score(i.place, slot_condition(data, i.order, place, i.area)) for i in items[1:]
             ]
-            if any(
-                not usable(c.result, course.include_unverified) or not c.place.is_active
-                for c in others
-            ):
+            if any(not usable(c.result) or not c.place.is_active for c in others):
                 continue
             cond = slot_condition(data, 1, area=area or current.area)
         elif place.pk == current.place_id:
             continue
         candidate = score(place, cond, data["tags"], weather)
-        if usable(candidate.result, course.include_unverified):
+        if usable(candidate.result):
             candidates.append(candidate)
     return current, rank(candidates)
 

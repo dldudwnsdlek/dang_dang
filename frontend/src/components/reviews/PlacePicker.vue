@@ -39,8 +39,12 @@ function choose(place) {
       <button type="button" class="link" v-if="!locked" @click="choose(null)">선택 해제</button>
     </div>
     <label v-else-if="!locked"
-      >{{ label
-      }}<input type="search" v-model="query" placeholder="장소 이름으로 검색" autocomplete="off"
+      >{{ label }}<!-- 이름을 적다가 Enter를 눌러도 감싼 양식을 보내지 않는다. --><input
+        type="search"
+        v-model="query"
+        placeholder="장소 이름으로 검색"
+        autocomplete="off"
+        @keydown.enter.prevent
     /></label>
     <p role="status" :class="info ? 'fine' : 'sr-only'">{{ info }}</p>
     <div class="picker-options" v-if="options.length">

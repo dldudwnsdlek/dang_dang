@@ -12,91 +12,78 @@ from rest_framework.throttling import ScopedRateThrottle
 from ai.models import RehearsalAccount
 from common.exceptions import ApiError
 from places.models import Place
-from places.services.checker import usable
 from weather.service import demo_enabled
 
 PARKS = ("양재천근린공원", "매헌시민의숲")
 REQUEST = "강아지와 산책하고 점심을 먹은 뒤 야외 테라스가 있는 카페에 가고 싶어."
 
 
-def visit_day(past):
+def past_day():
+    """시연 주간에는 12월 20일, 그 밖에는 지난 일요일."""
     today = timezone.localdate()
-    if past:
-        previous_sunday = today - timedelta(days=today.weekday() + 1)
-        return (
-            date(2026, 12, 20)
-            if date(2026, 12, 20) < today <= date(2026, 12, 26)
-            else previous_sunday
-        )
-    return (
-        date(2026, 12, 26)
-        if today <= date(2026, 12, 26)
-        else today + timedelta(days=(5 - today.weekday()) % 7)
-    )
+    if date(2026, 12, 20) < today <= date(2026, 12, 26):
+        return date(2026, 12, 20)
+    return today - timedelta(days=today.weekday() + 1)
 
 
-def scenario(past=False, *, indoor_practice=False):
+def past_plan():
+    """지난 코스로 저장할 일정. 시연 공원 가까이에 세 곳이 모두 있는 첫 반경을 고른다."""
     from . import planning
 
     if not demo_enabled():
         return None
-    parks = Place.objects.filter(is_active=True, sido="서울", kind="attraction").order_by("pk")
-    message = REQUEST
-    if indoor_practice:
-        # 구역 미지정 코스에서 다른 실내 카페로 바꾸는 별도 연습이다.
-        # 최초 야외 전용 카페를 요구하는 정식 시연과 구별한다.
-        message = "강아지와 산책하고 점심을 먹은 뒤 카페에 가고 싶어."
-        cafes = list(
-            planning.course_places("서울").filter(kind="cafe", policy__area__in=["indoor", "both"])
-        )
-        if not cafes:
-            return None
-        parks = list(parks)
-    else:
-        parks = sorted(parks.filter(name__in=PARKS), key=lambda p: PARKS.index(p.name))
-    day = visit_day(past)
+    parks = Place.objects.filter(is_active=True, sido="서울", kind="attraction", name__in=PARKS)
+    parks = sorted(parks.order_by("pk"), key=lambda p: PARKS.index(p.name))
     for radius in settings.RECO_RULES["radii"]:
         for park in parks:
             form = dict(
                 region=f"서울 {park.sigungu}",
-                visit_date=day,
+                visit_date=past_day(),
                 start_time="10:00",
                 tags=["산책"],
                 area="any",
-                message=message,
+                message=REQUEST,
                 include_unverified=True,
                 radius_km=radius,
+                base_place_id=park.id,
             )
-            if indoor_practice:
-                cond = planning.slot_condition(form, 3, park, "indoor")
-                alternatives = {
-                    p.pk
-                    for p in cafes
-                    if planning.distance(park, p) <= radius
-                    and usable(planning.score(p, cond).result, True)
-                }
-                if not alternatives:
-                    continue
             try:
-                result = planning.recommend(
-                    planning.conditions(dict(**form, base_place_id=park.id))
-                )
+                result = planning.recommend(planning.conditions(form))
             except ApiError:
                 continue
             if len(result["items"]) == 3:
-                cafe = result["items"][2]["place"]
-                if indoor_practice and (
-                    cafe["area"] in ("indoor", "both") or not alternatives - {cafe["id"]}
-                ):
-                    continue
-                return (
-                    dict(
-                        form=form,
-                        base={**result["base_place"], "check": result["items"][0]["check"]},
-                    ),
-                    result,
-                )
+                return result
     return None
+
+
+def save_plan(user, result, title, key):
+    """추천 결과를 화면에서 저장할 때와 같은 검사를 거쳐 저장한다."""
+    from . import saved
+
+    data = {
+        k: result[k]
+        for k in (
+            "region",
+            "tags",
+            "area",
+            "visit_date",
+            "start_time",
+            "radius_km",
+            "include_unverified",
+        )
+    }
+    if "cafe_area" in result:
+        data["cafe_area"] = result["cafe_area"]
+    data.update(
+        title=title,
+        base_place_id=result["base_place"]["id"],
+        items=[
+            dict(order=i["order"], place_id=i["place"]["id"], time=i["time"], area=i["area"])
+            for i in result["items"]
+        ],
+    )
+    course, _ = saved.save(user, data, key, weather=result["weather"])
+    return course
 
 
 def require_rehearsal():

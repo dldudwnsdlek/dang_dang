@@ -8,7 +8,8 @@ PASSWORD = "pass-1234-ok"
 
 
 @pytest.fixture(autouse=True)
-def _clear_cache(settings):
+def _clear_cache(settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path / "media"  # 시험용 사진이 실제 사진 폴더에 남지 않게
     # 개발 환경에 실서비스 키가 있어도 자동 테스트는 외부 API를 호출하지 않는다.
     settings.GMS_KEY = ""
     settings.KMA_SERVICE_KEY = ""

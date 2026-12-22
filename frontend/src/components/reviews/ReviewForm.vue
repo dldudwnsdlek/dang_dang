@@ -4,9 +4,10 @@ import { useRoute, useRouter } from 'vue-router'
 import { useDogsStore } from '@/stores/dogs'
 import { placesApi } from '@/api/places'
 import { reviewsApi } from '@/api/reviews'
-import { sizeClass, SIZE_LABEL } from '@/utils/size'
 import { today } from '@/utils/trip'
-import { messageOf } from '@/utils/errors'
+import { messageOf, reasonOf } from '@/utils/errors'
+import DogChoices from '@/components/common/DogChoices.vue'
+import DogPills from '@/components/common/DogPills.vue'
 import PlacePicker from './PlacePicker.vue'
 const route = useRoute(),
   router = useRouter(),
@@ -14,7 +15,7 @@ const route = useRoute(),
 const edit = route.name === 'review-edit'
 const course = route.name === 'review-new' ? Number(route.query.course) || null : null
 const place = ref(null),
-  snapshot = ref(null),
+  snapshot = ref([]),
   loading = ref(true),
   busy = ref(false),
   error = ref(''),
@@ -26,9 +27,6 @@ const form = reactive({
   rating: 0,
   content: '',
 })
-const selection = computed(() =>
-  !loading.value && !failed.value && !edit ? form.dogs.length + '마리 선택' : '',
-)
 const ready = computed(
   () =>
     place.value &&
@@ -76,10 +74,7 @@ async function submit() {
       : await reviewsApi.create({ ...form, place_id: place.value.id, course_id: course })
     await router.replace('/reviews/' + r.id)
   } catch (e) {
-    error.value =
-      Object.values(e.response?.data?.detail || {})
-        .flat()
-        .join(' ') || messageOf(e)
+    error.value = reasonOf(e)
   } finally {
     busy.value = false
   }
@@ -87,16 +82,9 @@ async function submit() {
 </script>
 <template>
   <form class="card stack review-form" @submit.prevent="submit">
-    <div class="actions between">
-      <h2>{{ edit ? '후기 수정' : '후기 쓰기' }}</h2>
-      <RouterLink v-if="!edit" class="link" to="/my/courses?status=past"
-        >지난 코스에서 고르기</RouterLink
-      >
-    </div>
     <p role="status" :class="loading ? 'fine' : 'sr-only'">
       {{ loading ? '방문 정보를 불러오고 있어요.' : '' }}
     </p>
-    <span class="sr-only" aria-live="polite">{{ selection }}</span>
     <PlacePicker v-show="!loading && !failed" v-model="place" :locked="!!course || edit" />
     <template v-if="!loading && !failed">
       <label
@@ -108,30 +96,11 @@ async function submit() {
           :max="today()"
           :readonly="!!course || edit"
       /></label>
-      <fieldset>
-        <legend>
-          함께 간 강아지
-          <span class="fine" v-if="!edit" aria-hidden="true">· {{ selection }}</span>
-        </legend>
-        <div v-if="edit" class="actions">
-          <span class="tag" v-for="(d, i) in snapshot" :key="i"
-            >{{ d.name }} {{ d.weight_kg }}kg</span
-          >
-        </div>
-        <div v-else-if="dogs.list.length" class="actions dog-choices">
-          <label v-for="d in dogs.list" :key="d.id" class="dog-choice">
-            <input type="checkbox" name="dogs" v-model="form.dogs" :value="d.id" />
-            <span class="tick" aria-hidden="true"
-              ><svg viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6.5" /></svg
-            ></span>
-            <span>{{ d.name }} {{ Number(d.weight_kg) }}kg</span>
-            <span class="dog-size">{{ SIZE_LABEL[d.size_class ?? sizeClass(d.weight_kg)] }}</span>
-          </label>
-        </div>
-        <RouterLink v-else class="link" :to="{ path: '/dogs/new', query: { next: route.fullPath } }"
-          >먼저 내 강아지를 등록해 주세요</RouterLink
-        >
+      <fieldset v-if="edit">
+        <legend>함께 간 강아지</legend>
+        <DogPills :dogs="snapshot" />
       </fieldset>
+      <DogChoices v-else v-model="form.dogs" />
       <div class="actions between">
         <fieldset>
           <legend>이용 구역</legend>

@@ -8,6 +8,7 @@ import { useCourseStore } from '@/stores/course'
 import { areas, districts, kinds, regionForPlace, today } from '@/utils/trip'
 import { longDate } from '@/utils/date'
 import { messageOf } from '@/utils/errors'
+import BackLink from '@/components/common/BackLink.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import PlaceInfo from '@/components/common/PlaceInfo.vue'
 import KakaoMap from '@/components/map/KakaoMap.vue'
@@ -23,10 +24,11 @@ const place = ref(null),
   error = ref(''),
   nearError = ref('')
 const id = Number(route.params.placeId)
+// 일정에서 열면 그 일정의 날짜와 시각으로, 그 밖에는 홈에서 고른 나들이 조건으로 판정한다.
 const params = {
-  date: route.query.date || today(),
-  time: route.query.time || '12:00',
-  area: route.query.area || 'any',
+  date: route.query.date || trip.form.visit_date || today(),
+  time: route.query.time || trip.form.start_time || '10:00',
+  area: route.query.area || trip.form.area,
 }
 onMounted(async () => {
   try {
@@ -58,14 +60,12 @@ async function copyInquiry() {
     copying.value = false
   }
 }
-const includeOld = ref(false)
 async function start() {
   Object.assign(trip.form, {
     region: regionForPlace(place.value),
     visit_date: params.date,
     start_time: params.time,
     area: params.area,
-    include_unverified: includeOld.value,
     message: '',
   })
   if (await course.recommend(trip.form, place.value)) router.push('/courses/new')
@@ -75,9 +75,7 @@ const openForm = ref(false)
 onBeforeUnmount(course.cancel)
 </script>
 <template>
-  <RouterLink class="link back" :to="{ path: '/places', query: route.query }"
-    >← 장소 목록</RouterLink
-  >
+  <BackLink :to="{ path: '/places', query: route.query }">장소 목록</BackLink>
   <p v-if="error" class="error" role="alert">{{ error }}</p>
   <div class="columns" v-if="place">
     <div class="stack">
@@ -149,9 +147,6 @@ onBeforeUnmount(course.cancel)
     <aside class="stack">
       <KakaoMap :markers="[place]" :selected="place.id" />
       <template v-if="districts[place.sido] && place.kind === 'attraction'">
-        <label class="inline" v-if="place.check.reasons.some((r) => r.code === 'STALE_DATA')">
-          <input type="checkbox" v-model="includeOld" />오래된 자료도 포함
-        </label>
         <button class="primary" :disabled="course.busy" @click="start">
           이 여행지에서 댕댕 코스 시작
         </button>

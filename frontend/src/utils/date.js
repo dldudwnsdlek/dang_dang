@@ -6,6 +6,14 @@ const seoul = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' })
 // 한국 시각 정오로 계산하면 UTC 날짜와 요일이 서울 날짜와 같다.
 const noon = (iso) => Date.parse(iso + 'T12:00:00+09:00')
 
+const seoulClock = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Seoul',
+  hour: '2-digit',
+  hourCycle: 'h23',
+})
+/** 지금 서울이 몇 시인지. 기기의 시간대와 상관없다. */
+export const seoulHour = () => Number(seoulClock.format(new Date()))
+
 export const isDate = (iso) => /^\d{4}-\d{2}-\d{2}$/.test(iso ?? '')
 export const addDays = (iso, days) => seoul.format(noon(iso) + days * DAY)
 

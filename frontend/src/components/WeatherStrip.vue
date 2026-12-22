@@ -1,7 +1,9 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
+import WeatherIcon from '@/components/common/WeatherIcon.vue'
 import { issuedAt } from '@/utils/date'
 import { motionAllowed } from '@/utils/motion'
+import { condition, indoorReason } from '@/utils/weather'
 const props = defineProps({
   weather: Object,
   times: Array,
@@ -10,6 +12,8 @@ const props = defineProps({
   place: String,
   busy: Boolean,
   animateChanges: Boolean,
+  // 홈에서는 날씨만 보여 준다. 출처와 발표 시각, 시연 안내는 댕댕 코스 화면에 적는다.
+  plain: Boolean,
 })
 const waiting = ref(false)
 watch(
@@ -34,13 +38,6 @@ const hours = computed(() =>
     }
   }),
 )
-// 서버 추천 규칙(WEATHER_RULES)과 같은 기준: 강수형태, 강수확률 60% 이상, 0℃ 이하
-function indoorReason(w) {
-  if (w.pty) return condition(w) + ' 예보'
-  if (w.pop >= 60) return '강수확률 ' + w.pop + '%'
-  if (w.tmp <= 0) return '기온 ' + w.tmp + '℃'
-  return ''
-}
 const alert = computed(() => {
   const alerts = props.weather?.available ? hours.value.filter((h) => h.indoor) : []
   return alerts.length
@@ -48,17 +45,13 @@ const alert = computed(() => {
         '예요. 이 시각에는 실내 동반 장소를 우선해요.'
     : ''
 })
-const demo = computed(() => props.weather?.source === '시연용 예보')
-function condition(w) {
-  if (w.pty) return { 1: '비', 2: '비·눈', 3: '눈', 4: '소나기' }[w.pty] || '강수'
-  return { 1: '맑음', 3: '구름 많음', 4: '흐림' }[w.sky] || '기온'
-}
+const demo = computed(() => !props.plain && props.weather?.source === '시연용 예보')
 </script>
 <template>
   <section class="forecast" aria-label="시간대별 예보" :aria-busy="busy">
     <div class="forecast-head">
-      <strong>{{ place }} 예보</strong>
-      <span v-if="weather?.available"
+      <strong>{{ place }} {{ plain ? '날씨' : '예보' }}</strong>
+      <span v-if="weather?.available && !plain"
         >{{ weather.source }} {{ issuedAt(weather.base) }}
         {{ weather.delayed ? '· 최신 발표 지연' : weather.cached ? '· 저장된 예보' : '' }}</span
       >
@@ -88,36 +81,7 @@ function condition(w) {
         <div v-if="w" class="hour-now">
           <span class="weather-symbol">
             <Transition name="weather-icon" :css="animateChanges && motionAllowed()">
-              <svg
-                :key="label"
-                aria-hidden="true"
-                viewBox="0 0 24 24"
-                width="20"
-                height="20"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.7"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <template v-if="label === '맑음'">
-                  <circle cx="12" cy="12" r="4.5" />
-                  <path
-                    d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"
-                  />
-                </template>
-                <path
-                  v-else-if="label === '기온'"
-                  d="M9 14V5a3 3 0 0 1 6 0v9a5 5 0 1 1-6 0ZM12 10v8"
-                />
-                <template v-else>
-                  <path v-if="label === '구름 많음'" d="M12 6a4.5 4.5 0 1 1 6 6" />
-                  <path d="M6 16a4 4 0 0 1 0-8 5.7 5.7 0 0 1 11 1 3.5 3.5 0 0 1 1 7Z" />
-                  <path v-if="label === '눈'" d="M7 19h.1M12 21h.1M17 19h.1" stroke-width="3" />
-                  <path v-else-if="label === '비·눈'" d="m8 19-1 2m5-1h.2M17 19l-1 2" />
-                  <path v-else-if="w.pty" d="m8 19-1 2m5-2-1 3m6-3-1 2" />
-                </template>
-              </svg>
+              <WeatherIcon :key="label" :label="label" />
             </Transition>
           </span>
           <span class="condition-text"
@@ -125,7 +89,7 @@ function condition(w) {
           >
           <span class="pop">강수 {{ w.pop }}%</span>
         </div>
-        <small v-if="w?.base && w.base !== weather.base" class="hour-source">{{
+        <small v-if="!plain && w?.base && w.base !== weather.base" class="hour-source">{{
           issuedAt(w.base)
         }}</small>
         <span v-if="!w" class="fine">예보 없음</span>

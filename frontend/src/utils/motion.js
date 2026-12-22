@@ -84,6 +84,20 @@ export const vUnfold = {
   },
 }
 
+/** 되풀이하는 배경 움직임은 화면 밖에 있는 동안 쉬게 한다. 관찰할 수 없으면 그대로 움직인다. */
+export const vRest = {
+  mounted(el) {
+    if (typeof IntersectionObserver === 'undefined') return
+    el.seen = new IntersectionObserver((entries) =>
+      el.classList.toggle('resting', !entries.at(-1).isIntersecting),
+    )
+    el.seen.observe(el)
+  },
+  unmounted(el) {
+    el.seen?.disconnect()
+  },
+}
+
 /** Tilt3D: 사진만 커서 쪽으로 기울이고 빛을 따라 옮긴다. */
 const MAX_TILT = 10
 // 폭이 넓을수록 가장자리가 크게 움직여 옆 내용을 덮으므로 각도를 줄인다(800px에서 3도).
