@@ -237,8 +237,16 @@ def test_daily_limit_after_refresh_and_manual_undo(course, places, jihyun_api, g
     assert undo.json()["items"] == course["items"]
 
 
+@pytest.mark.parametrize(
+    ("explanation", "explain_source"),
+    [
+        ("장소를 변경했습니다.", "template"),
+        ("14:00에는 강수확률 80%입니다. 카페를 바꾸며 실내 조건은 같습니다.", "template"),
+        ("14:00에는 강수확률 80%예요. 야외 카페에서 실내 동반이 가능한 곳으로 바꿨어요.", "llm"),
+    ],
+)
 def test_rain_requires_explanation_of_indoor_change_and_respects_budget(
-    course, places, jihyun_api, gms, settings
+    course, places, jihyun_api, gms, settings, explanation, explain_source
 ):
     settings.DEBUG = True
     settings.DEMO_WEATHER = True
@@ -247,10 +255,10 @@ def test_rain_requires_explanation_of_indoor_change_and_respects_budget(
     gms.side_effect = [
         reply({"mode": "edit", "replace_order": 3, "area": "indoor"}),
         reply({"items": [{"order": 3, "place_id": cid, "time": "14:00"}], "reason": "실내"}),
-        reply({"explanation": "장소를 변경했습니다."}),
+        reply({"explanation": explanation}),
     ]
     result = edit(jihyun_api, course).json()
-    assert result["source"] == "llm" and result["explain_source"] == "template"
+    assert result["source"] == "llm" and result["explain_source"] == explain_source
     assert "80%" in result["explanation"] and "실내" in result["explanation"]
     assert len(result["explanation"]) <= 120 and gms.call_count == 3
     assert result["items"][:2] == course["items"][:2]

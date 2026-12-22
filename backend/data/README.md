@@ -105,6 +105,26 @@ python manage.py load_team_places data/raw/team-capital-pet-places-20261221.csv 
 python manage.py check_places --strict
 ```
 
+### 사용 허가를 받은 장소 사진
+
+프로젝트 루트의 `애견동반_식당카페숙소_수도권_공공데이터형식_사진포함.csv`는 팀 수집 CSV와 같은 장소에 `사진1_URL`부터 `사진3_URL`까지 더한 자료입니다. `load_team_places`로 같은 장소를 대조해 유효한 HTTPS 사진 주소를 최대 3개까지 연결합니다. 이미 등록된 장소에는 사진과 출처 ID를 추가합니다. 브라우저에서 원본 주소를 불러오고, 상세 화면에 ‘팀 수집 자료’를 표시합니다.
+
+공유 `places.json`에 연결된 사진이 들어 있습니다. 기존 개발 DB에는 아래 명령으로 사진을 추가합니다. 기존 데이터 재생성에서도 같은 CSV를 `load_team_places`의 입력으로 사용할 수 있습니다.
+
+```sh
+cd backend
+python manage.py migrate
+python manage.py load_team_places ../애견동반_식당카페숙소_수도권_공공데이터형식_사진포함.csv --photos-only
+```
+
+이 사진 포함 CSV의 `장소(실내) 여부`와 `장소(실외)여부`는 반려견 동반 허용 구역으로 사용합니다. 두 열이 `Y`면 `both`, 실내만 `Y`면 `indoor`, 실외만 `Y`면 `outdoor`로 반영합니다. 이 파일을 재적재할 때는 `--photos-only` 대신 `--apply-area-flags`를 사용합니다. 구역 판정에는 두 열을 적용하고, 제한사항 원문과 별도 팀 확인 기록은 보존합니다. 다른 CSV의 적재 규칙은 그대로 적용합니다.
+
+## 양재천 실내 교체 후보
+
+2026-12-21에 카페보위그(Cafe BOWEG) 1곳을 공식 카페 안내와 FAQ로 확인해 공유 fixture에 추가했습니다. [서울시 일반음식점 인허가 OA-23056](https://data.seoul.go.kr/dataList/OA-23056/S/1/datasetView.do)의 `general.csv`에서 관리번호 `3210000-101-2023-00306`의 영업 상태와 1층 주소를 대조했습니다. `X좌표`, `Y좌표`를 EPSG:5179에서 WGS84로 변환한 값은 `37.480123, 127.043193`이며 양재천근린공원에서 직선거리 416m입니다. [동반 규정과 토요일 영업 확인](../../docs/verification.md#2026-12-21-카페보위그-확인)
+
+장소·규정 fixture를 함께 복원하면 확인일·동반 구역·요일별 영업시간이 들어갑니다. 전체 장소는 8,383곳, 카페는 6,579곳입니다. 원본 CSV에서 재생성할 때에는 카페보위그를 인허가 ID로 대조해 먼저 추가하고, [확인 CSV](../../docs/verification-boweg-20261221.csv)를 `import_verified`로 적용합니다.
+
 ## 원본에서 재생성
 
 `backend/`에서 새 DB로 실행합니다. 1차의 706곳이 이미 있는 DB는 백업 후 `load_mfds`부터 `check_places`까지만 실행할 수 있습니다. 기존 사용자·코스가 있는 DB에 연습용 장소를 섞지 않습니다.

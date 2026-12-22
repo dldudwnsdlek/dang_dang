@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { placesApi } from '@/api/places'
 import { areas, kinds, today, districts } from '@/utils/trip'
 import { messageOf } from '@/utils/errors'
+import { motionAllowed } from '@/utils/motion'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import PlaceCard from '@/components/PlaceCard.vue'
 import KakaoMap from '@/components/map/KakaoMap.vue'
@@ -21,16 +22,15 @@ const defaults = {
 }
 const form = reactive({ ...defaults })
 const selected = computed(() => Number(route.query.selected) || undefined)
+const hovered = ref()
 const page = computed(() => Number(route.query.page) || 1)
 const retry = ref(0)
 const result = ref(null),
   error = ref(''),
   busy = ref(false),
   waiting = ref(false)
-const countText = computed(() => {
-  if (waiting.value) return '검색 중'
-  return result.value ? `검색 결과 ${result.value.count}곳` : ''
-})
+// 결과 수가 이전 검색과 달라졌을 때만 숫자를 한 번 튀긴다.
+const recounted = ref(false)
 const selectedPlace = computed(() => result.value?.results.find((p) => p.id === selected.value))
 const filters = computed(() =>
   Object.fromEntries(Object.entries(route.query).filter(([k]) => k !== 'selected')),
@@ -51,6 +51,7 @@ watch(
     try {
       const data = await placesApi.list({ ...form, page: page.value })
       if (ignore) return
+      recounted.value = !!result.value && data.count !== result.value.count
       result.value = data
       if (selected.value) await reveal(selected.value)
     } catch (e) {
@@ -76,7 +77,20 @@ function select(id) {
 function submit() {
   router.push({ query: Object.fromEntries(Object.entries(form).filter(([, v]) => v !== '')) })
 }
+// 지운 장소 이름은 낱말별로 흩어지게 잠깐 남긴다. 입력값은 바로 비운다.
+const dissolving = ref([])
+watch(
+  () => form.q,
+  (typed) => typed && (dissolving.value = []),
+)
+const scatter = (i) => ({
+  '--i': Math.min(i, 6),
+  '--dx': ((i % 3) - 1) * 14 + 'px',
+  '--dy': -10 - (i % 4) * 5 + 'px',
+  '--dr': ((i % 5) - 2) * 7 + 'deg',
+})
 function reset() {
+  if (form.q && motionAllowed()) dissolving.value = form.q.split(/\s+/)
   Object.assign(form, defaults)
   router.push('/places')
 }
@@ -102,7 +116,7 @@ function reset() {
         >시·군·구<input
           v-model.trim="form.sigungu"
           list="districts"
-          placeholder="예시 · 수원시"
+          placeholder="예: 수원시"
         /><datalist v-if="districts[form.sido]" id="districts">
           <option v-for="d in districts[form.sido]" :key="d">{{ d }}</option>
         </datalist></label
@@ -133,35 +147,55 @@ function reset() {
     </form>
     <section>
       <div class="actions nowrap">
-        <input
-          type="search"
-          form="search"
-          v-model.trim="form.q"
-          placeholder="장소 이름으로 검색"
-          aria-label="장소 이름"
-        /><button class="primary" form="search">검색</button>
+        <div class="search-field">
+          <input
+            type="search"
+            form="search"
+            v-model.trim="form.q"
+            placeholder="장소 이름으로 검색"
+            aria-label="장소 이름"
+          />
+          <div v-if="dissolving.length" class="dissolve" aria-hidden="true">
+            <span
+              v-for="(word, i) in dissolving"
+              :key="i"
+              :style="scatter(i)"
+              @animationend="i === dissolving.length - 1 && (dissolving = [])"
+              >{{ word }}</span
+            >
+          </div>
+        </div>
+        <button class="primary" form="search">검색</button>
       </div>
       <div class="actions between">
-        <p class="fine" aria-live="polite">{{ countText }}</p>
+        <p class="fine" aria-live="polite">
+          <template v-if="waiting">검색 중</template>
+          <template v-else-if="result"
+            >검색 결과
+            <strong :key="result.count" :class="{ 'count-pop': recounted }">{{
+              result.count.toLocaleString('ko-KR')
+            }}</strong>곳</template
+          >
+        </p>
       </div>
       <p class="error" v-if="error" role="alert">
         {{ error }} <button class="link" @click="retry++">다시 검색</button>
         <span v-if="result?.count">이전 결과를 표시하고 있어요.</span>
       </p>
-      <div v-if="waiting && !result" class="results stack" aria-hidden="true">
-        <div class="skeleton card place" v-for="n in 3" :key="n">
-          <div class="actions between">
-            <span class="skeleton-text"></span><span class="skeleton-badge"></span>
+      <div v-if="waiting && !result" class="results" aria-hidden="true">
+        <div class="skeleton place" v-for="n in 3" :key="n">
+          <span class="skeleton-pin"></span>
+          <div>
+            <span class="skeleton-title"></span>
+            <span class="skeleton-text"></span>
+            <span class="skeleton-reason"></span>
           </div>
-          <span class="skeleton-title"></span>
-          <span class="skeleton-reason"></span>
-          <span class="skeleton-text"></span>
         </div>
       </div>
       <div v-if="!busy && !error && result?.count === 0" class="note">
         조건에 맞는 장소가 없어요. <button class="link" @click="reset">필터 모두 해제하기</button>
       </div>
-      <div class="results stack" :class="{ refreshing: waiting && result }" :aria-busy="busy">
+      <div class="results" :class="{ refreshing: waiting && result }" :aria-busy="busy">
         <PlaceCard
           v-for="(p, i) in result?.results"
           :key="p.id"
@@ -169,6 +203,7 @@ function reset() {
           :index="i + 1"
           :selected="selected === p.id"
           @select="select"
+          @hover="hovered = $event"
           :to="{ path: '/places/' + p.id, query: { ...route.query, selected: p.id } }"
         />
       </div>
@@ -190,18 +225,18 @@ function reset() {
         </button>
       </div>
     </section>
-    <KakaoMap :markers="result?.results" :selected="selected" @select="select">
+    <KakaoMap :markers="result?.results" :selected="selected" :hovered="hovered" @select="select">
       <template v-if="selectedPlace" #selection>
         <div class="map-selection" aria-live="polite">
           <div class="actions">
             <strong>{{ selectedPlace.name }}</strong>
-            <StatusBadge :status="selectedPlace.check.status" />
+            <StatusBadge :status="selectedPlace.check.status" :check="selectedPlace.check" />
           </div>
           <RouterLink
             class="link"
             :to="{ path: '/places/' + selectedPlace.id, query: route.query }"
             :aria-label="selectedPlace.name + ' 상세 보기'"
-            >상세 보기 →</RouterLink
+            >상세 보기</RouterLink
           >
         </div>
       </template>

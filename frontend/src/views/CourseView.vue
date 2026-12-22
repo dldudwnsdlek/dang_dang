@@ -1,6 +1,7 @@
 <script setup>
 import PlaceInfo from '@/components/common/PlaceInfo.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
+import BurstDots from '@/components/common/BurstDots.vue'
 import CourseShare from '@/components/CourseShare.vue'
 import WeatherStrip from '@/components/WeatherStrip.vue'
 import { forecast } from '@/api/weather'
@@ -12,7 +13,8 @@ import { useAuthStore } from '@/stores/auth'
 import { coursesApi } from '@/api/courses'
 import { messageOf } from '@/utils/errors'
 import { josa } from '@/utils/josa'
-import { areas, distance, kinds } from '@/utils/trip'
+import { longDate } from '@/utils/date'
+import { areas, distance, kinds, regionLabel } from '@/utils/trip'
 import TripFilterBar from '@/components/TripFilterBar.vue'
 import CourseSlot from '@/components/CourseSlot.vue'
 import CourseSupplies from '@/components/CourseSupplies.vue'
@@ -31,6 +33,7 @@ const receipt = id && String(course.saveResult?.data.id) === id ? course.saveRes
 const saved = ref(receipt?.data ?? null),
   error = ref(''),
   selected = ref(),
+  hovered = ref(),
   rename = ref(''),
   renaming = ref(false)
 const plan = computed(() => (id ? saved.value : course.draft?.result))
@@ -388,7 +391,7 @@ async function swap(item, next, isUndo = false) {
   </form>
   <p v-if="error" class="error" role="alert">{{ error }}</p>
   <section v-if="!id" class="when">
-    <DatePicker v-model="trip.form.visit_date" />
+    <DatePicker v-model="trip.form.visit_date" :summary="!plan" />
     <div v-if="dateChanged" class="actions when-change">
       <p class="fine">고른 날짜가 아래 미리 보기 일정과 달라요.</p>
       <button
@@ -402,7 +405,7 @@ async function swap(item, next, isUndo = false) {
     </div>
   </section>
   <div v-if="!id && !plan" class="columns">
-    <div class="stack card">
+    <div class="stack">
       <h2>수도권 나들이 계획하기</h2>
       <TripFilterBar :date-field="false" @generate="generate" />
     </div>
@@ -413,29 +416,42 @@ async function swap(item, next, isUndo = false) {
     v-if="plan"
     :class="{ 'recommendation-reveal': !id && course.newPreview?.reveal }"
   >
-    <div class="stack">
-      <div class="actions between">
-        <strong>{{ date }} · {{ plan.region }} · 반경 {{ plan.radius_km }}km</strong
-        ><span class="tag">
-          <svg
-            v-if="receipt?.created"
-            class="save-check"
-            width="16"
-            height="16"
-            viewBox="0 0 16 16"
-            aria-hidden="true"
+    <div class="stack plan">
+      <details v-if="!id" class="plan-bar morph">
+        <summary ref="previewAction">
+          <strong>{{ longDate(date) }}</strong>
+          <span class="plan-area"
+            >{{ regionLabel(plan.region) }} · 반경 {{ plan.radius_km }}km</span
           >
-            <path
-              d="M2 8.4 6 12.2 14 3.8"
-              pathLength="1"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            />
-          </svg>
-          {{ id ? '저장 완료' : '미리 보기' }}
+          <span class="tag">미리 보기</span>
+          <span class="plan-edit"
+            >조건 수정
+            <svg class="chevron" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m5 9 7 7 7-7" />
+            </svg>
+          </span>
+        </summary>
+        <TripFilterBar :date-field="false" @generate="generate" />
+      </details>
+      <div v-else class="plan-bar">
+        <strong>{{ longDate(date) }}</strong>
+        <span class="plan-area">{{ regionLabel(plan.region) }} · 반경 {{ plan.radius_km }}km</span>
+        <span class="tag">
+          <template v-if="receipt?.created">
+            <svg class="save-check" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+              <path
+                d="M2 8.4 6 12.2 14 3.8"
+                pathLength="1"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+            <BurstDots confetti />
+          </template>
+          저장 완료
         </span>
       </div>
       <WeatherStrip
@@ -445,185 +461,190 @@ async function swap(item, next, isUndo = false) {
         :weather="plan.weather"
         :busy="weatherBusy"
         :animate-changes="!!id"
-      />
-      <section
-        v-if="id"
-        class="forecast-actions"
-        :class="{ 'weather-advice': cafeAdvice }"
-        aria-label="예보와 일정 변경"
       >
-        <div role="status">
-          <p v-if="cafeAdvice">
-            <strong>{{ cafeAdvice.item.time }} · {{ cafeAdvice.item.place.name }}</strong>
-            {{
-              cafeAdvice.hour.pty || cafeAdvice.hour.pop >= 60
-                ? '강수확률 ' + cafeAdvice.hour.pop + '%'
-                : '기온 ' + cafeAdvice.hour.tmp + '℃'
-            }}
-            예보예요.
-            {{
-              cafeAdvice.item.place.area === 'outdoor'
-                ? '자료에서 확인한 동반 구역은 야외예요.'
-                : '이 카페의 실내 동반 여부는 확인되지 않았어요.'
-            }}
-          </p>
-          <p class="fine" v-else>예보가 바뀌어도 직접 교체하기 전까지 일정은 유지돼요.</p>
-          <p v-if="weatherError" class="warn">{{ weatherError }}</p>
-        </div>
-        <div class="actions">
-          <template v-if="cafeAdvice">
-            <button
-              class="outline find-indoor"
-              :disabled="editing || weatherBusy"
-              @click="findIndoor"
-            >
-              실내 카페 찾기
-            </button>
-            <button
-              v-if="plan.ai_configured !== false && plan.remaining_today !== 0"
-              class="link suggest-edit"
-              :disabled="editing || weatherBusy"
-              @click="suggestEdit"
-            >
-              {{ editMessage.trim() ? 'AI 요청 확인하기' : 'AI 요청문 채우기' }} →
-            </button>
-          </template>
-          <button
-            v-if="typeof plan.weather?.demo_rain === 'boolean'"
-            class="outline demo-switch"
-            :aria-disabled="editing || weatherBusy"
-            @click="refreshWeather(true)"
-          >
-            {{ plan.weather.demo_rain ? '시연 · 맑음으로 전환' : '시연 · 오후 비로 전환' }}
-          </button>
-          <button
-            v-else
-            class="link"
-            :aria-disabled="editing || weatherBusy"
-            @click="refreshWeather()"
-          >
-            예보 새로고침
-          </button>
-        </div>
-      </section>
-      <div class="note" v-else>
-        <strong>{{ plan.source === 'llm' ? 'AI 추천' : '조건별 점수순 추천' }}</strong>
-        {{ plan.reason }}
-      </div>
-      <details v-if="!id" class="card">
-        <summary ref="previewAction">여행 조건 수정 · 반경 넓히기</summary>
-        <TripFilterBar :date-field="false" @generate="generate" />
-      </details>
-      <p v-for="n in plan.notices" :key="n.code" class="warn">{{ n.text }}</p>
-      <CourseSlot
-        v-for="i in plan.items"
-        :key="i.order"
-        :item="i"
-        :changed="changedOrder === i.order"
-        :previous-name="i.order === undo?.order ? undo.place.name : undefined"
-        :pending="pending?.order === i.order"
-        :fixed="pending?.order != null && pending.order !== i.order"
-        :day="date"
-        :editable="!!id"
-        :busy="editing || weatherBusy"
-        :selected="selected === i.place.id"
-        @select="select(i.place.id)"
-        @alternatives="alternatives(i)"
-      >
-        <p v-if="i.order === badOrder" class="error">{{ savingError }}</p>
-        <p role="status" :class="i.order === undo?.order ? 'change-reason' : 'sr-only'">
-          {{ i.order === undo?.order ? plan.explanation : '' }}
-        </p>
-        <template #undo>
-          <div v-if="i.order === undo?.order" class="change-summary">
-            <button
-              :id="'undo-' + i.order"
-              class="outline"
-              :disabled="editing || weatherBusy"
-              @click="swap(i, undo, true)"
-            >
-              되돌리기
-            </button>
-            <p
-              v-if="i.order === undo?.order && undoError"
-              class="error"
-              role="alert"
-              :id="'undo-error-' + i.order"
-              tabindex="-1"
-            >
-              {{ undoError }}
-            </p>
-          </div>
-        </template>
-        <template #alternatives>
-          <p role="status" :class="pending?.order === i.order ? 'edit-wait' : 'sr-only'">
-            {{ pending?.order === i.order ? pending.message : '' }}
-          </p>
+        <template v-if="id" #actions="{ alert }">
           <section
-            class="card stack alternatives"
-            :id="'options-' + i.order"
-            tabindex="-1"
-            :aria-busy="loading"
-            :aria-label="i.place.name + ' 대안'"
-            v-if="i.order === target"
+            class="forecast-actions"
+            :class="{ 'weather-advice': cafeAdvice }"
+            aria-label="예보와 일정 변경"
           >
-            <div class="actions between">
-              <label class="inline"
-                >동반 구역<select
-                  v-model="area"
-                  :disabled="editing || weatherBusy"
-                  @change="alternatives(i, area, searchRadius)"
-                >
-                  <option v-for="key in ['any', 'indoor', 'outdoor']" :key="key" :value="key">
-                    {{ areas[key] }}
-                  </option>
-                </select></label
-              ><button class="link" :disabled="editing" @click="closeOptions">닫기</button>
+            <div role="status">
+              <p v-if="cafeAdvice" class="forecast-summary">
+                <strong>{{ cafeAdvice.item.time }} · {{ cafeAdvice.item.place.name }}</strong>
+                {{
+                  cafeAdvice.hour.pty || cafeAdvice.hour.pop >= 60
+                    ? '강수확률 ' + cafeAdvice.hour.pop + '%'
+                    : '기온 ' + cafeAdvice.hour.tmp + '℃'
+                }}
+                예보예요.
+                {{
+                  cafeAdvice.item.place.area === 'outdoor'
+                    ? '자료에서 확인한 동반 구역은 야외예요.'
+                    : '이 카페의 실내 동반 여부는 확인되지 않았어요.'
+                }}
+              </p>
+              <p v-else-if="alert" class="forecast-summary">{{ alert }}</p>
+              <p v-else class="fine">예보가 바뀌어도 직접 교체하기 전까지 일정은 유지돼요.</p>
+              <p v-if="weatherError" class="warn">{{ weatherError }}</p>
             </div>
-            <p
-              class="error"
-              v-if="swapError"
-              role="alert"
-              :id="'swap-error-' + i.order"
-              tabindex="-1"
-            >
-              {{ swapError }}
-            </p>
-            <p v-else-if="alternativeMessage" class="note" aria-hidden="true">
-              {{ alternativeMessage }}
-            </p>
-            <p v-else-if="searchRadius > plan.radius_km" class="fine">
-              선택하면 코스 반경도 {{ searchRadius }}km로 넓어져요. 되돌리기는 장소만 복원해요.
-            </p>
-            <div class="alternative" v-for="o in options" :key="o.place.id">
-              <div class="actions between">
-                <strong>{{ o.place.name }}</strong>
-                <StatusBadge :status="o.status" />
-              </div>
-              <PlaceInfo :place="o.place" :check="o.check" />
-              <div class="actions between">
-                <span class="fine">기준지에서 {{ distance(o.distance_m) }} · {{ o.score }}점</span>
+            <div class="actions">
+              <template v-if="cafeAdvice">
                 <button
-                  class="outline"
-                  :aria-label="josa(o.place.name, '로') + ' 교체'"
+                  class="outline find-indoor"
                   :disabled="editing || weatherBusy"
-                  @click="swap(i, o)"
+                  @click="findIndoor"
                 >
-                  이곳으로 교체
+                  실내 카페 찾기
                 </button>
-              </div>
+                <button
+                  v-if="plan.ai_configured !== false && plan.remaining_today !== 0"
+                  class="link suggest-edit"
+                  :disabled="editing || weatherBusy"
+                  @click="suggestEdit"
+                >
+                  {{ editMessage.trim() ? 'AI 요청 확인하기' : 'AI 요청문 채우기' }}
+                </button>
+              </template>
+              <button
+                v-if="typeof plan.weather?.demo_rain === 'boolean'"
+                class="outline demo-switch"
+                :aria-disabled="editing || weatherBusy"
+                @click="refreshWeather(true)"
+              >
+                {{ plan.weather.demo_rain ? '시연 · 맑음으로 전환' : '시연 · 오후 비로 전환' }}
+              </button>
+              <button
+                v-else
+                class="link"
+                :aria-disabled="editing || weatherBusy"
+                @click="refreshWeather()"
+              >
+                예보 새로고침
+              </button>
             </div>
-            <button
-              v-if="wider && !loading"
-              class="link expand-search"
-              :disabled="editing || weatherBusy"
-              @click="alternatives(i, area, wider)"
-            >
-              반경 {{ wider }}km까지 더 찾기 →
-            </button>
           </section>
         </template>
-      </CourseSlot>
+        <template v-if="id" #note>직접 교체하기 전까지 일정은 유지돼요.</template>
+      </WeatherStrip>
+      <p v-if="!id" class="plan-reason">
+        <strong>{{ plan.source === 'llm' ? 'AI 추천' : '조건별 점수순 추천' }}</strong>
+        {{ plan.reason }}
+      </p>
+      <p v-for="n in plan.notices" :key="n.code" class="warn">{{ n.text }}</p>
+      <ol class="route" :class="{ fresh: !id && course.newPreview }">
+        <CourseSlot
+          v-for="i in plan.items"
+          :key="i.order"
+          :item="i"
+          :changed="changedOrder === i.order"
+          :previous-name="i.order === undo?.order ? undo.place.name : undefined"
+          :pending="pending?.order === i.order"
+          :fixed="pending?.order != null && pending.order !== i.order"
+          :day="date"
+          :editable="!!id"
+          :busy="editing || weatherBusy"
+          :selected="selected === i.place.id"
+          @select="select(i.place.id)"
+          @hover="hovered = $event"
+          @alternatives="alternatives(i)"
+        >
+          <p v-if="i.order === badOrder" class="error">{{ savingError }}</p>
+          <p role="status" :class="i.order === undo?.order ? 'change-reason' : 'sr-only'">
+            {{ i.order === undo?.order ? plan.explanation : '' }}
+          </p>
+          <template #undo>
+            <div v-if="i.order === undo?.order" class="change-summary">
+              <button
+                :id="'undo-' + i.order"
+                class="outline"
+                :disabled="editing || weatherBusy"
+                @click="swap(i, undo, true)"
+              >
+                되돌리기
+              </button>
+              <p
+                v-if="i.order === undo?.order && undoError"
+                class="error"
+                role="alert"
+                :id="'undo-error-' + i.order"
+                tabindex="-1"
+              >
+                {{ undoError }}
+              </p>
+            </div>
+          </template>
+          <template #alternatives>
+            <p role="status" :class="pending?.order === i.order ? 'edit-wait' : 'sr-only'">
+              {{ pending?.order === i.order ? pending.message : '' }}
+            </p>
+            <section
+              class="card stack alternatives"
+              :id="'options-' + i.order"
+              tabindex="-1"
+              :aria-busy="loading"
+              :aria-label="i.place.name + ' 대안'"
+              v-if="i.order === target"
+            >
+              <div class="actions between">
+                <label class="inline"
+                  >동반 구역<select
+                    v-model="area"
+                    :disabled="editing || weatherBusy"
+                    @change="alternatives(i, area, searchRadius)"
+                  >
+                    <option v-for="key in ['any', 'indoor', 'outdoor']" :key="key" :value="key">
+                      {{ areas[key] }}
+                    </option>
+                  </select></label
+                ><button class="link" :disabled="editing" @click="closeOptions">닫기</button>
+              </div>
+              <p
+                class="error"
+                v-if="swapError"
+                role="alert"
+                :id="'swap-error-' + i.order"
+                tabindex="-1"
+              >
+                {{ swapError }}
+              </p>
+              <p v-else-if="alternativeMessage" class="note" aria-hidden="true">
+                {{ alternativeMessage }}
+              </p>
+              <p v-else-if="searchRadius > plan.radius_km" class="fine">
+                선택하면 코스 반경도 {{ searchRadius }}km로 넓어져요. 되돌리기는 장소만 복원해요.
+              </p>
+              <div class="alternative" v-for="o in options" :key="o.place.id">
+                <div class="actions between">
+                  <strong>{{ o.place.name }}</strong>
+                  <StatusBadge :status="o.status" :check="o.check" />
+                </div>
+                <PlaceInfo :place="o.place" :check="o.check" />
+                <div class="actions between">
+                  <span class="fine"
+                    >기준지에서 {{ distance(o.distance_m) }} · {{ o.score }}점</span
+                  >
+                  <button
+                    class="outline"
+                    :aria-label="josa(o.place.name, '로') + ' 교체'"
+                    :disabled="editing || weatherBusy"
+                    @click="swap(i, o)"
+                  >
+                    이곳으로 교체
+                  </button>
+                </div>
+              </div>
+              <button
+                v-if="wider && !loading"
+                class="link expand-search"
+                :disabled="editing || weatherBusy"
+                @click="alternatives(i, area, wider)"
+              >
+                반경 {{ wider }}km까지 더 찾기
+              </button>
+            </section>
+          </template>
+        </CourseSlot>
+      </ol>
       <p role="status" :class="pending && !pending.order ? 'edit-wait' : 'sr-only'">
         {{ pending && !pending.order ? pending.message : '' }}
       </p>
@@ -658,7 +679,14 @@ async function swap(item, next, isUndo = false) {
       </form>
     </div>
     <aside class="stack">
-      <KakaoMap :markers="markers" :selected="selected" course @select="select" />
+      <KakaoMap
+        :markers="markers"
+        :selected="selected"
+        :hovered="hovered"
+        :fresh="!id && !!course.newPreview"
+        course
+        @select="select"
+      />
       <section class="card stack">
         <h2>함께 챙길 준비물</h2>
         <p role="status" class="supplies-change" :class="suppliesMessage ? 'fine' : 'sr-only'">

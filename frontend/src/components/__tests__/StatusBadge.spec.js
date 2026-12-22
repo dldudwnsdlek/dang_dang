@@ -11,4 +11,11 @@ describe('StatusBadge', () => {
   ])('%s → %s (색만이 아니라 글자로도 알려 준다)', (status, label) => {
     expect(mount(StatusBadge, { props: { status } }).text()).toBe(label)
   })
+
+  it('확인하지 못한 시간과 구역을 판정과 함께 알린다', () => {
+    const check = { status: 'check', badges: ['시간 미확인', '구역 미확인'] }
+    expect(mount(StatusBadge, { props: { status: 'check', check } }).text()).toBe(
+      '확인 필요 · 시간·구역 미확인',
+    )
+  })
 })

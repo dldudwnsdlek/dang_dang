@@ -1,8 +1,11 @@
 <script setup>
-import { computed, ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
+import { computed, ref, watch, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { coursesApi } from '@/api/courses'
+import { longDate } from '@/utils/date'
 import { messageOf } from '@/utils/errors'
+import { useSlidingPill } from '@/utils/motion'
+import { kinds } from '@/utils/trip'
 import PlacePhoto from '@/components/common/PlacePhoto.vue'
 const route = useRoute(),
   router = useRouter()
@@ -12,31 +15,15 @@ const result = ref(null),
   error = ref(''),
   loadingNotice = ref('')
 const tablist = ref(null)
-const sliding = ref(false)
-let observer
+const selectedTab = '[aria-selected="true"]'
+useSlidingPill(tablist, selectedTab, status)
 
-function selectedTab() {
-  return tablist.value?.querySelector('[aria-selected="true"]')
+// 목록 응답에는 장소 이름만 있다. 종류는 방문 순서로 정해져 있다(1 여행지 · 2 식당 · 3 카페).
+const stops = Object.keys(kinds)
+const fan = (index, count) => {
+  const offset = index - (count - 1) / 2
+  return { '--o': offset, '--d': Math.abs(offset), zIndex: count - index }
 }
-function measureTab(animate = false) {
-  const button = selectedTab()
-  if (!button) return
-  const { offsetLeft, offsetWidth } = button
-  sliding.value = animate
-  tablist.value.style.setProperty('--pill-x', offsetLeft + 'px')
-  tablist.value.style.setProperty('--pill-w', offsetWidth + 'px')
-}
-onMounted(() => {
-  measureTab()
-  if (typeof ResizeObserver !== 'undefined') {
-    observer = new ResizeObserver(() => measureTab())
-    observer.observe(tablist.value)
-    for (const button of tablist.value.children) observer.observe(button)
-  }
-  document.fonts?.ready.then(() => measureTab())
-})
-onBeforeUnmount(() => observer?.disconnect())
-watch(status, () => measureTab(true), { flush: 'post' })
 
 function go(page) {
   router.replace({ query: { status: status.value, page } })
@@ -45,7 +32,7 @@ async function toggle(next = status.value === 'past' ? 'upcoming' : 'past') {
   // 탭마다 목록 길이가 달라 전환할 때는 첫 페이지부터 조회한다.
   await router.replace({ query: { status: next } })
   await nextTick()
-  selectedTab()?.focus()
+  tablist.value?.querySelector(selectedTab)?.focus()
 }
 watch(
   [status, page],
@@ -79,7 +66,6 @@ watch(
       ref="tablist"
       role="tablist"
       class="tabs"
-      :class="{ sliding }"
       aria-label="나들이 일정"
       @keydown.left.prevent="toggle()"
       @keydown.home.prevent="toggle('upcoming')"
@@ -112,21 +98,24 @@ watch(
         아직 지난 코스가 없어요. 방문일이 지나면 이곳에서 장소별 후기를 쓸 수 있어요.
       </p>
       <p class="note" v-else-if="result?.count === 0">
-        아직 저장된 코스가 없어요. <RouterLink class="link" to="/">나들이 계획하기 →</RouterLink>
+        아직 저장된 코스가 없어요. <RouterLink class="link" to="/">나들이 계획하기</RouterLink>
       </p>
       <article class="card stack trip-card" v-for="c in result?.results" :key="c.id">
-        <!-- 첫 방문지는 항상 기준 여행지라서 종류를 여행지로 둔다. -->
-        <PlacePhoto
-          v-if="c.items.length"
-          :place="{ ...c.items[0].place, kind: 'attraction' }"
-          size="sm"
-        />
+        <div class="photo-fan" aria-hidden="true">
+          <PlacePhoto
+            v-for="(i, n) in c.items"
+            :key="i.order"
+            :place="{ ...i.place, kind: stops[i.order - 1] }"
+            size="sm"
+            :style="fan(n, c.items.length)"
+          />
+        </div>
         <div class="actions between">
-          <time class="place-label" :datetime="c.visit_date">{{ c.visit_date }}</time>
+          <time class="place-label" :datetime="c.visit_date">{{ longDate(c.visit_date) }}</time>
           <span class="fine">방문지 {{ c.items.length }}곳</span>
         </div>
         <h2>
-          <RouterLink :to="'/courses/' + c.id">{{ c.title }} ↗</RouterLink>
+          <RouterLink :to="'/courses/' + c.id">{{ c.title }}</RouterLink>
         </h2>
         <ol class="course-stops" :class="{ past: status === 'past' }">
           <li v-for="i in c.items" :key="i.order">

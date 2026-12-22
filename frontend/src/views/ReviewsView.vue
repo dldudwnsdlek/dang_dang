@@ -64,7 +64,7 @@ watch(
       <p class="sub">다른 보호자가 반려견과 다녀온 경험을 크기와 마릿수별로 찾아보세요.</p>
     </div>
     <RouterLink v-if="!focused" class="primary" to="/reviews/new">후기 쓰기</RouterLink>
-    <RouterLink v-else class="link" to="/reviews">후기 목록 →</RouterLink>
+    <RouterLink v-else class="link" to="/reviews">후기 목록</RouterLink>
   </div>
   <div class="columns reviews-layout" :class="{ focused }">
     <section class="stack" :aria-busy="busy">

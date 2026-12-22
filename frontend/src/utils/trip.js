@@ -31,6 +31,9 @@ export function regionForPlace({ sido, sigungu }) {
   const district = sigungu?.split(' ')[0]
   return districts[sido]?.includes(district) ? `${sido} ${district}` : sido
 }
+/** 시·도나 수도권 전체를 고른 지역은 고른 범위를 함께 적는다. */
+export const regionLabel = (region = '') =>
+  region && !region.includes(' ') ? region + ' 전체' : region
 export const distance = (m) => (m < 1000 ? m + 'm' : (m / 1000).toFixed(1) + 'km')
 export function readSession(key) {
   try {

@@ -1,7 +1,7 @@
 <script setup>
 import { useTripStore } from '@/stores/trip'
 import { useCourseStore } from '@/stores/course'
-import { districts, kinds } from '@/utils/trip'
+import { areas, districts, kinds } from '@/utils/trip'
 import { computed, ref, useId, watch } from 'vue'
 import DatePicker from '@/components/DatePicker.vue'
 defineProps({
@@ -52,17 +52,7 @@ function send() {
     @submit.prevent="!course.busy && !course.saving && emit('generate')"
   >
     <div class="ask">
-      <label class="ask-label" :for="messageId"
-        ><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
-          <path
-            d="M12 2.5c.5 4.6 2.9 7 7.5 7.5-4.6.5-7 2.9-7.5 7.5-.5-4.6-2.9-7-7.5-7.5 4.6-.5 7-2.9 7.5-7.5Z"
-          />
-          <path
-            d="M19 15.5c.2 1.8 1.1 2.7 2.9 2.9-1.8.2-2.7 1.1-2.9 2.9-.2-1.8-1.1-2.7-2.9-2.9 1.8-.2 2.7-1.1 2.9-2.9Z"
-          />
-        </svg>
-        AI와 함께 살펴보세요</label
-      >
+      <label class="ask-label" :for="messageId">가고 싶은 나들이를 적어 주세요</label>
       <div class="ask-box">
         <input
           :id="messageId"
@@ -105,9 +95,9 @@ function send() {
           >어디로 갈까요?
           <select v-model="trip.form.region">
             <option value="수도권">수도권 전체</option>
-            <optgroup v-for="(areas, sido) in districts" :key="sido" :label="sido">
+            <optgroup v-for="(names, sido) in districts" :key="sido" :label="sido">
               <option :value="sido">{{ sido }} 전체</option>
-              <option v-for="district in areas" :key="district" :value="`${sido} ${district}`">
+              <option v-for="district in names" :key="district" :value="`${sido} ${district}`">
                 {{ sido }} {{ district }}
               </option>
             </optgroup>
@@ -122,7 +112,7 @@ function send() {
           </select></label
         >
       </div>
-      <div class="row">
+      <div class="mix">
         <fieldset>
           <legend>선호 활동</legend>
           <div class="choices">
@@ -134,21 +124,19 @@ function send() {
         <fieldset>
           <legend>동반 구역</legend>
           <div class="choices">
-            <label
-              v-for="(text, value) in { any: '모두', indoor: '실내', outdoor: '야외' }"
-              :key="value"
+            <label v-for="value in ['any', 'indoor', 'outdoor']" :key="value"
               ><input type="radio" name="area" :value="value" v-model="trip.form.area" />{{
-                text
+                areas[value]
               }}</label
             >
           </div>
         </fieldset>
+        <label class="inline"
+          ><input type="checkbox" v-model="trip.form.include_unverified" />오래된 자료도 포함</label
+        >
       </div>
-      <label class="inline"
-        ><input type="checkbox" v-model="trip.form.include_unverified" />오래된 자료도 포함</label
-      >
       <button class="primary cta" :aria-disabled="course.busy" :disabled="course.saving">
-        {{ message || 'AI 일정 추천받기' }}<span aria-hidden="true">→</span>
+        {{ message || 'AI 일정 추천받기' }}
       </button>
     </div>
     <p class="sr-only recommendation-status" role="status">

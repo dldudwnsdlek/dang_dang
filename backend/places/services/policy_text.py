@@ -7,6 +7,8 @@
 
 import re
 
+CSV_AREA_SOURCE = "팀 수집 CSV의 반려견 동반 구역"
+
 # region: supply_items
 # (코드, 화면에 보일 이름, 규정 글에서 찾을 낱말들) — 기획서 D8 '준비물 목록'
 SUPPLY_ITEMS = [

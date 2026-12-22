@@ -62,7 +62,7 @@ def choose_plan(workflow, data, base, pool):
     plan = workflow.plan(groups, context)
     rows = [i.model_dump() for i in plan.items]
     checked = planning.verify(data, rows)
-    return [course_item(r["order"], c) for r, c in zip(rows, checked)], plan.reason
+    return [course_item(r["order"], c) for r, c in zip(rows, checked)]
 
 
 def check_limit(course):
@@ -160,7 +160,10 @@ def propose(course, message):
             if hour
             else "다른 일정은 그대로 유지했어요."
         )
-        explanation = f"{reason} {zone} 조건에 맞춰 {current.place.name[:24]} 대신 {chosen.name[:24]}을 선택했어요."
+        explanation = (
+            f"{reason} {zone} 조건에 맞춰 {current.place.name[:24]} 대신 "
+            f"{saved.direction(chosen.name[:24])} 바꿨어요."
+        )
         source = "template"
     if order == 1:
         weather = course_weather(course, chosen.place)

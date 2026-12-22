@@ -183,7 +183,7 @@ def alternatives(course, order, area=None, radius_km=None):
     return [course_item(order, c) for c in options[:3]]
 
 
-def _direction(name):
+def direction(name):
     last = name[-1:]
     if "0" <= last <= "9":
         last = "영일이삼사오육칠팔구"[int(last)]
@@ -207,7 +207,7 @@ def replace(
     candidate = options[0]
     if not explanation:
         explanation = (
-            f"{current.place.name}에서 방문 조건에 맞는 {_direction(candidate.name)} 바꿨어요."
+            f"{current.place.name}에서 방문 조건에 맞는 {direction(candidate.name)} 바꿨어요."
         )
     old = {"id": current.place_id, "name": current.place.name}
     edit = CourseEdit.objects.create(

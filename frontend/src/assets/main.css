@@ -39,12 +39,21 @@
   --radius-sm: 10px;
   --shadow-float: 0 14px 40px -18px #00000040;
   --shadow-ask: 0 2px 6px #0000000d, 0 22px 56px -22px #00000059;
+  /* 누른 상자가 떠오를 때의 그림자와 사진 위를 지나는 빛 */
+  --shadow-lift: 0 4px 10px #0000000f, 0 30px 60px -24px #00000073;
+  --shadow-field: 0 1px 3px #0000000f, 0 14px 26px -14px #0000004d;
+  --glare: #ffffff66;
   --header-h: 64px;
   /* 모션 토큰 (AGENTS.md ‘모션과 글꼴의 기준값’) */
   --dur-1: 0.16s;
   --dur-2: 0.24s;
   --dur-3: 0.4s;
+  --dur-4: 0.7s;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  /* 튀는 곡선은 번호·칩·아이콘·사진처럼 작은 요소에만 쓴다. */
+  --ease-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
+  /* 차례로 놓는 효과의 간격 (motion.js의 STEP과 같다) */
+  --step: 180ms;
 
   font-family:
     'Pretendard Variable',
@@ -64,6 +73,8 @@
   word-break: keep-all;
   overflow-wrap: anywhere;
   -webkit-font-smoothing: antialiased;
+  /* 접힌 내용을 펼칠 때 실제 높이까지 부드럽게 늘린다. */
+  interpolate-size: allow-keywords;
 }
 
 /* ───────── 기본 ───────── */
@@ -123,7 +134,8 @@ legend {
 legend {
   margin: 0 0 8px;
 }
-label:not(.inline) > :is(input, textarea, select) {
+label:not(.inline) > :is(input, textarea, select),
+label > .weight-field {
   margin-top: 6px;
 }
 summary {
@@ -134,6 +146,13 @@ summary {
 }
 summary + * {
   margin-top: 12px;
+}
+/* 화살표를 직접 그린 줄에서는 기본 삼각형을 숨긴다. */
+.morph > summary {
+  list-style: none;
+}
+.morph > summary::-webkit-details-marker {
+  display: none;
 }
 .sr-only {
   position: absolute;
@@ -291,12 +310,8 @@ h2 a:hover {
 }
 button.cta {
   width: 100%;
-  min-height: 56px;
+  min-height: 52px;
   font-size: 16px;
-}
-.cta span {
-  font-size: 19px;
-  line-height: 1;
 }
 .centered {
   justify-content: center;
@@ -342,12 +357,11 @@ small.error {
   font-variant-numeric: tabular-nums;
 }
 .hours,
-.slot .link,
+.slot time,
 .slot summary,
 .slot .fine,
-.leg,
 .map-index .fine,
-.place-button .fine,
+.place .fine,
 .search-layout p[aria-live],
 .dog-choice,
 .pagination span {
@@ -439,6 +453,9 @@ main.wrap {
 .nowrap {
   flex-wrap: nowrap;
 }
+.unbroken {
+  white-space: nowrap;
+}
 .between {
   justify-content: space-between;
 }
@@ -463,7 +480,7 @@ main.wrap {
 }
 .row,
 .columns,
-.suggestions,
+.recent-list,
 .search-layout,
 .auth-layout {
   display: grid;
@@ -597,6 +614,35 @@ a.card:hover {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.place-photo-controls {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.place-photo-controls button {
+  min-width: 34px;
+  min-height: 34px;
+  border-radius: 999px;
+  font-size: 20px;
+}
+.place-photo-controls button:hover {
+  background: var(--subtle);
+}
+.place-photo-controls button[aria-disabled='true'] {
+  color: var(--muted);
+  cursor: default;
+}
+.place-photo-controls + figcaption {
+  max-width: calc(100% - 130px);
+}
 .kind-tile {
   display: grid;
   place-items: center;
@@ -644,6 +690,20 @@ a.card:hover {
 }
 .kind-tile.sm svg {
   width: 46%;
+}
+/* 종류 이름 옆이나 문장 앞에 붙는 작은 기호 */
+.kind-tile.icon {
+  display: inline-grid;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin-right: 2px;
+  border-radius: 7px;
+  vertical-align: middle;
+}
+.kind-tile.icon svg {
+  width: 72%;
+  stroke-width: 3;
 }
 
 /* ───────── 지도 ───────── */
@@ -801,7 +861,7 @@ button.pin {
 .home-hero {
   display: grid;
   justify-items: center;
-  padding-top: clamp(8px, 4vh, 48px);
+  padding-top: clamp(8px, 2.2vh, 28px);
   text-align: center;
 }
 .home-title {
@@ -819,36 +879,29 @@ button.pin {
 .home-hero .hero-form {
   width: 100%;
   max-width: 780px;
-  margin-top: 36px;
+  margin-top: 26px;
   text-align: left;
 }
 .trip {
-  gap: 18px;
+  gap: 14px;
 }
 /* AI 대화 상자: 화면에서 가장 먼저 눈에 들어오도록 크게 띄운다. */
 .ask {
   display: grid;
-  gap: 14px;
-  padding: 20px 20px 18px 24px;
+  gap: 8px;
+  padding: 18px 18px 16px 24px;
   border: 1px solid var(--line);
   border-radius: var(--radius-xl);
   background: var(--bg);
   box-shadow: var(--shadow-ask);
-  transition: border-color var(--dur-1) var(--ease-out);
 }
 .ask:focus-within {
   border-color: var(--fg);
 }
 .ask-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
   font-size: 15px;
   font-weight: 700;
   letter-spacing: -0.02em;
-}
-.ask-label svg {
-  fill: currentColor;
 }
 .ask-box {
   display: flex;
@@ -858,7 +911,7 @@ button.pin {
 .ask .ask-box input {
   flex: 1;
   min-width: 0;
-  min-height: 60px;
+  min-height: 52px;
   padding: 4px 0;
   border: none;
   border-radius: 0;
@@ -925,12 +978,27 @@ button.pin {
   background: var(--fg);
   color: #fff;
 }
+/* 활동·구역·오래된 자료는 폭이 되면 한 줄에 둔다. */
+.mix {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 14px 28px;
+}
+.mix .inline {
+  min-height: 40px;
+}
+@media (min-width: 700px) {
+  .home-hero .mix .inline {
+    margin-left: auto;
+  }
+}
 /* 직접 고르는 조건은 대화 상자보다 한 단계 낮춘 면에 모은다. */
 .trip-conditions {
-  gap: 18px;
+  gap: 14px;
 }
 .home-hero .trip-conditions {
-  padding: 22px 24px 24px;
+  padding: 18px 22px 20px;
   border-radius: var(--radius-xl);
   background: var(--subtle);
 }
@@ -952,7 +1020,21 @@ button.pin {
 .date-picker legend {
   margin-bottom: 10px;
 }
+/* 홈에서는 고른 날짜를 질문과 같은 줄 끝에 쓴다. */
+.home-hero .date-picker {
+  grid-template-columns: 1fr auto;
+}
+.home-hero .date-picker legend {
+  float: left;
+  margin: 0;
+}
+.home-hero .date-chips {
+  grid-row: 2;
+  grid-column: 1 / -1;
+}
 .date-chips {
+  position: relative;
+  isolation: isolate;
   display: flex;
   gap: 6px;
   margin: -3px;
@@ -964,23 +1046,24 @@ button.pin {
 .date-chips::-webkit-scrollbar {
   display: none;
 }
-.date-chip {
+.date-chip,
+.date-other {
   position: relative;
-  display: grid;
-  flex: 1 0 54px;
-  justify-items: center;
-  align-content: center;
-  gap: 1px;
-  max-width: 72px;
-  min-height: 64px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 44px;
   border: 1px solid var(--field);
   border-radius: 999px;
   background: var(--bg);
+  white-space: nowrap;
   cursor: pointer;
   scroll-snap-align: start;
-  transition:
-    background var(--dur-1) var(--ease-out),
-    border-color var(--dur-1) var(--ease-out);
+}
+.date-chip {
+  flex: 1 0 auto;
+  padding: 0 13px;
 }
 .date-chip:hover,
 .date-other:hover {
@@ -992,18 +1075,17 @@ button.pin {
   font-weight: 500;
 }
 .date-chip-day {
-  font-size: 19px;
+  font-size: 16px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.03em;
 }
-.date-chip:has(:checked),
-.date-other.chosen {
+.date-chips .chosen {
   border-color: var(--fg);
   background: var(--fg);
-  color: #fff;
+  color: var(--bg);
 }
-.date-chip:has(:checked) .date-chip-top {
+.chosen .date-chip-top {
   color: inherit;
   opacity: 0.72;
 }
@@ -1013,38 +1095,39 @@ button.pin {
   outline-offset: 2px;
 }
 .date-other {
-  display: inline-flex;
   flex: none;
-  align-items: center;
-  gap: 6px;
-  min-height: 64px;
-  padding: 0 6px 0 16px;
-  border: 1px solid var(--field);
-  border-radius: 999px;
-  background: var(--bg);
-  scroll-snap-align: start;
+  padding: 0 16px;
+  font-size: 14px;
+  font-weight: 600;
 }
-.date-other svg {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-}
+/* 평소에는 글자만 보이고, 누르거나 키보드로 들어오면 그 자리에 날짜 입력칸이 나온다. */
 .date-other input[type='date'] {
-  width: auto;
-  min-height: 40px;
-  padding: 0 10px 0 0;
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  opacity: 0;
+  min-height: 0;
+  padding: 0;
   border: none;
   background: transparent;
   font-size: 14px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.date-other:focus-within .date-other-text {
+  display: none;
+}
+.date-other:focus-within input[type='date'] {
+  position: relative;
+  width: auto;
+  opacity: 1;
 }
 .date-other input[type='date']:focus-visible {
   outline: none;
 }
 .date-other.chosen input[type='date'] {
-  color: #fff;
+  color: var(--bg);
   color-scheme: dark;
 }
 .date-summary {
@@ -1139,40 +1222,94 @@ button.pin {
   margin: 0 0 16px;
 }
 .strip {
-  margin-top: 24px;
+  margin-top: 32px;
 }
-.suggestions {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 32px 24px;
+@media (min-width: 881px) {
+  .strip .hours > div {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
 }
-/* 최근 후기는 사진 옆에 글이 붙는 가로 카드라 한 칸이 340px보다 좁아지면 줄 수를 줄인다. */
-.suggestions.recent-list {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
-  gap: 16px;
+/* 추천 여행지: 왼쪽에 제목, 오른쪽에 글자 중심 목록을 둔다. 사진은 있는 곳에만 붙인다. */
+.picks {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 24px 40px;
 }
-.suggestion.card {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 6px;
+.picks .sub {
+  margin-block: 8px;
+  font-size: 15px;
+}
+.picks ol {
+  margin: 0;
   padding: 0;
-  border: none;
-  border-radius: 0;
-  background: transparent;
+  list-style: none;
+}
+.pick {
+  position: relative;
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  gap: 14px;
+  padding: 16px 0;
+}
+.pick:first-child {
+  padding-top: 2px;
+}
+.pick + .pick {
+  border-top: 1px solid var(--line);
+}
+.pick-order {
+  font-size: 20px;
+  font-weight: 750;
+  line-height: 28px;
+  font-variant-numeric: tabular-nums;
+}
+/* 줄 어디를 눌러도 이름 버튼이 눌린다. 사진은 기울기 효과를 받으려고 그 위에 둔다. */
+h3 button {
+  min-height: 0;
+  font-weight: inherit;
   text-align: left;
 }
-.suggestion .place-photo,
-.suggestion .kind-tile {
-  margin-bottom: 8px;
-  border-radius: var(--radius-lg);
+:is(.pick, .place) h3 button::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  inset: 2px -10px;
+  border-radius: var(--radius-md);
 }
-.suggestion:hover h3 {
+.pick:first-child h3 button::after {
+  top: -12px;
+}
+:is(.pick, .place) h3 button:focus-visible {
+  outline: none;
+}
+:is(.pick, .place) h3 button:focus-visible::after {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+:is(.pick, .place) .place-photo {
+  z-index: 2;
+  cursor: pointer;
+}
+:is(.pick, .place):hover h3 button {
   text-decoration: underline;
   text-underline-offset: 4px;
   text-decoration-thickness: 1px;
 }
-.suggestion h3 {
-  font-size: 18px;
+.pick h3 button[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: wait;
+}
+.pick .place-photo {
+  width: 120px;
+  height: 90px;
+  border-radius: var(--radius-md);
+}
+/* 최근 후기는 사진 옆에 글이 붙는 가로 카드라 한 칸이 340px보다 좁아지면 줄 수를 줄인다. */
+.recent-list {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 16px;
 }
 
 /* ───────── 장소 찾기·상세 ───────── */
@@ -1189,47 +1326,88 @@ button.pin {
   max-height: 820px;
 }
 .filters.card {
-  gap: 12px;
-  padding: 20px;
+  gap: 10px;
+  padding: 16px 18px 18px;
   border-color: transparent;
   background: var(--subtle);
 }
 .filters h2 {
   font-size: 17px;
 }
+.filters > .actions .link {
+  min-height: 28px;
+}
+.filters label > :is(input, select) {
+  min-height: 40px;
+  margin-top: 4px;
+}
+.search-field {
+  position: relative;
+  flex: 1;
+}
 .results {
-  gap: 10px;
   max-height: 640px;
+  margin-inline: -10px;
+  padding: 3px 10px;
   overflow: auto;
-  padding: 3px;
 }
 .results.refreshing {
   opacity: 0.55;
 }
-.place.card {
+/* 장소 한 줄: 지도와 같은 번호, 글자, 있을 때만 사진 */
+.place {
+  position: relative;
+  isolation: isolate;
   display: flex;
-  align-items: flex-start;
-  gap: 14px;
-  padding: 12px;
-  border-radius: var(--radius-lg);
+  gap: 12px;
+  padding: 12px 0;
   scroll-margin-top: calc(var(--header-h) + 40px);
 }
-.place-body {
+.place > div {
   flex: 1;
+  min-width: 0;
+}
+.place + .place {
+  border-top: 1px solid var(--line);
+}
+/* 고른 줄은 일정 시간표처럼 옅은 띠로 알린다. */
+.place::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 2px -10px;
+  border-radius: var(--radius-md);
+}
+.place.selected::before {
+  background: var(--subtle);
+}
+.place .pin {
+  width: 26px;
+  height: 26px;
+  min-height: 26px;
+  border: none;
+  box-shadow: none;
+  font-size: 12px;
+}
+.place h3 {
+  line-height: 26px;
+}
+.place .link {
+  z-index: 2;
+  flex: none;
+  min-height: 32px;
+  margin-block: -6px;
+  font-size: 13px;
+}
+.place .fine:has(.link) {
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
 }
-.place-button {
-  display: block;
-  width: 100%;
-  text-align: left;
-}
-.place h3,
-.place .reason {
-  margin: 4px 0;
-}
-.place-body > .link {
-  align-self: flex-end;
+.place .place-photo {
+  width: 76px;
+  height: 76px;
 }
 .pagination {
   justify-content: center;
@@ -1237,23 +1415,92 @@ button.pin {
 }
 
 /* ───────── 댕댕 코스 ───────── */
-/* 제목 아래 ‘언제 떠나볼까요?’와 날짜 칩 */
+/* 제목 아래 ‘언제 떠나볼까요?’와 날짜 칩을 한 줄에 둔다. */
 .when {
   display: grid;
   gap: 12px;
-  margin: -12px 0 32px;
+  margin: -10px 0 22px;
 }
-.when .date-picker legend {
-  margin-bottom: 14px;
-  font-size: 22px;
+.when .date-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+}
+.when legend {
+  float: left;
+  flex: none;
+  margin: 0;
+  font-size: 18px;
   font-weight: 700;
   letter-spacing: -0.04em;
 }
-.when .date-chips {
-  max-width: 760px;
+.when .date-chip {
+  flex: none;
 }
 .when-change {
   gap: 12px;
+}
+/* 일정의 날짜와 조건 한 줄. 저장 전에는 이 줄이 넓어지며 조건 양식이 펼쳐진다. */
+.plan {
+  gap: 14px;
+}
+div.plan-bar,
+.plan-bar summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-height: 36px;
+  padding: 0;
+  font-weight: 450;
+}
+.plan-bar summary {
+  border-radius: var(--radius-sm);
+}
+.plan-bar strong {
+  font-size: 18px;
+  letter-spacing: -0.03em;
+}
+.plan-area {
+  color: var(--muted);
+  font-size: 15px;
+}
+.plan-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+.plan-edit,
+div.plan-bar .tag {
+  margin-left: auto;
+}
+div.plan-bar .tag {
+  position: relative;
+}
+.chevron {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.plan-bar .trip {
+  margin-top: 12px;
+  padding-bottom: 8px;
+}
+/* 펼친 양식은 일정 안에 있으므로 요청 상자를 띄우지 않고 선으로만 나눈다. */
+.plan-bar {
+  --shadow-ask: none;
+  --shadow-lift: none;
+}
+.plan-reason {
+  font-size: 15px;
+  line-height: 1.6;
+}
+.plan-reason strong {
+  margin-right: 4px;
 }
 /* 준비물: 우리 강아지 크기와 장소 순서별로 나눠 보여 준다. */
 .supplies {
@@ -1341,81 +1588,65 @@ button.pin {
   gap: 6px;
 }
 
+/* 예보: 상자 대신 위아래 선으로 나누고 시각마다 두 줄로 쓴다. */
 .forecast {
-  display: grid;
-  gap: 12px;
-  padding: 16px 18px 18px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
+  padding: 12px 0;
+  border-block: 1px solid var(--line);
   font-size: 14px;
 }
-.forecast-head strong {
-  font-size: 15px;
+.forecast > .fine {
+  margin-top: 8px;
 }
-/* 방문 시각 전체를 한 줄로 요약하고, 실내를 우선할 시각이 있으면 그 이유를 먼저 알린다. */
-.forecast-summary {
-  line-height: 1.6;
-}
-.forecast-summary.alert {
-  color: var(--accent-ink);
-  font-weight: 600;
-}
-.forecast-range {
-  display: block;
+.forecast-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 12px;
   color: var(--muted);
   font-size: 13px;
-  font-weight: 500;
   font-variant-numeric: tabular-nums;
+}
+.forecast-head strong {
+  color: var(--fg);
 }
 .hours {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 8px;
 }
 .hours > div {
   display: grid;
   align-content: start;
-  gap: 8px;
-  padding: 12px 14px 14px;
-  border-radius: var(--radius-md);
-  background: var(--subtle);
+  gap: 2px;
 }
 /* 강수·추위 칸은 파랑 면으로 구분한다. */
 .hours .wet {
+  margin: -6px 0 -6px -10px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
   background: var(--accent-soft);
   color: var(--accent-ink);
 }
-.hour-head {
+.hour-head,
+.hour-now {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 4px 6px;
+  gap: 0 6px;
+  white-space: nowrap;
 }
-.hour-head strong {
-  font-size: 15px;
-  font-variant-numeric: tabular-nums;
-}
-.hour-kind {
+.hour-kind,
+.pop {
   color: var(--muted);
   font-size: 13px;
 }
-.wet .hour-kind {
+.wet :is(.hour-kind, .pop) {
   color: inherit;
-  opacity: 0.8;
 }
 .hour-flag {
   margin-left: auto;
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: var(--bg);
   font-size: 12px;
   font-weight: 700;
-  white-space: nowrap;
-}
-.condition {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
 }
 .weather-symbol {
   display: grid;
@@ -1423,68 +1654,41 @@ button.pin {
 .weather-symbol svg {
   grid-area: 1 / 1;
 }
-.condition-text {
-  font-size: 14px;
-  font-weight: 600;
-}
-.condition-text .temp {
-  margin-left: 2px;
-  font-size: 22px;
-  font-weight: 750;
-  letter-spacing: -0.04em;
-  font-variant-numeric: tabular-nums;
-}
-.pop {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-.pop-bar {
-  height: 6px;
-  overflow: hidden;
-  border-radius: 3px;
-  background: color-mix(in srgb, currentColor 14%, transparent);
-}
-.pop-bar > span {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: currentColor;
+.temp {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
 }
 .hour-source {
   font-size: 12px;
-  opacity: 0.8;
+}
+.forecast-summary {
+  color: var(--accent-ink);
+  font-weight: 600;
+  line-height: 1.5;
+}
+.hours + .forecast-summary {
+  margin-top: 10px;
 }
 .forecast-actions {
-  display: grid;
-  gap: 6px;
-  padding: 10px 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  font-size: 14px;
-  line-height: 1.6;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding-top: 10px;
 }
-.forecast-actions [role='status']:empty {
-  position: absolute;
-}
-.forecast-actions .demo-switch {
-  margin-left: auto;
-}
-.forecast-actions .fine {
-  font-size: inherit;
-  line-height: inherit;
+.forecast-actions > [role='status'] {
+  flex: 1 1 260px;
 }
 .forecast-actions .outline {
-  min-height: 36px;
-  font-size: 14px;
+  min-height: 34px;
+  padding: 0 14px;
+  font-size: 13px;
 }
-.weather-advice {
-  border-color: #c9e0f6;
-  background: var(--accent-soft);
-  color: var(--accent-ink);
+/* 야외 전용 카페에 비가 올 때: 문장은 한 줄을 다 쓰고 버튼은 아래에 모은다. */
+.weather-advice > * {
+  flex: 1 0 100%;
 }
 .weather-advice .outline {
   border-color: var(--accent-ink);
@@ -1493,14 +1697,86 @@ button.pin {
 .weather-advice .link {
   color: var(--accent-ink);
 }
+.weather-advice .demo-switch {
+  margin-left: auto;
+}
+/* 일정 시간표: 왼쪽에 시각, 가운데에 지도와 같은 번호와 점선 경로, 오른쪽에 장소를 둔다. */
+.route,
+.recommendation-slots.stacked {
+  --side: 118px;
+  --photo: 92px;
+}
+.route {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
 .slot-group {
+  position: relative;
   scroll-margin-top: calc(var(--header-h) + 40px);
 }
-.slot.card {
-  gap: 10px;
-  padding: 18px 20px;
+.slot-group:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  top: 44px;
+  bottom: -8px;
+  left: calc(var(--side) - 15px);
+  border-left: 2px dashed var(--accent);
+  pointer-events: none;
 }
-.slot .link .pin {
+.slot {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: var(--side) minmax(0, 1fr);
+  column-gap: 14px;
+  min-height: calc(var(--photo) + 28px);
+  padding: 12px calc(var(--photo) + 14px) 16px 0;
+}
+/* 고른 줄과 바뀐 줄은 옅은 띠로 알린다. */
+.slot::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 2px -12px;
+  border-radius: var(--radius-md);
+}
+.slot.selected::before {
+  background: var(--subtle);
+}
+.slot-side {
+  display: grid;
+  justify-items: start;
+  align-content: start;
+  gap: 6px;
+}
+.slot-when {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 28px;
+  align-items: center;
+  width: 100%;
+  min-height: 0;
+  border-radius: var(--radius-sm);
+  font-weight: 450;
+  text-align: left;
+}
+.slot-when time {
+  font-size: 20px;
+  font-weight: 750;
+  line-height: 28px;
+  letter-spacing: -0.04em;
+}
+.slot-kind {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.slot-when .slot-kind {
+  grid-area: 2 / 1 / auto / -1;
+}
+.slot .pin {
   width: 28px;
   height: 28px;
   min-height: 28px;
@@ -1508,7 +1784,62 @@ button.pin {
   box-shadow: none;
   font-size: 13px;
 }
-.slot.pending {
+:is(.slot, .place).selected > * .pin,
+.place.selected > .pin {
+  outline: 3px solid var(--accent);
+  outline-offset: 1px;
+}
+.place-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+}
+.slot h3,
+.pick h3 {
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 28px;
+  letter-spacing: -0.035em;
+}
+.place-title + .reason {
+  margin-top: 2px;
+}
+.slot .place-photo {
+  position: absolute;
+  top: 12px;
+  right: 0;
+  width: var(--photo);
+  height: var(--photo);
+  border-radius: var(--radius-md);
+}
+.slot-foot {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 4px 12px;
+  min-height: 28px;
+}
+/* 바뀐 이유가 붙은 줄은 ‘되돌리기’의 포커스 표시와 닿지 않게 띄운다. */
+.slot-content:has(.change-reason) + .slot-foot {
+  margin-top: 8px;
+}
+.slot-foot summary {
+  padding: 5px 0;
+  font-size: 13px;
+}
+.slot-foot summary + * {
+  margin: 0 0 6px;
+}
+.slot-foot > .actions {
+  justify-content: flex-end;
+}
+.slot-foot .outline {
+  min-height: 34px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+.slot.pending .slot-main {
   opacity: 0.6;
 }
 .slot.pending button:disabled {
@@ -1522,29 +1853,12 @@ button.pin {
   color: var(--fg);
   font-size: 12px;
 }
+.slot.selected .place-label {
+  background: var(--bg);
+}
 .slot.changed .place-label {
   background: var(--accent-soft);
   color: var(--accent-ink);
-}
-.slot-place {
-  display: grid;
-  grid-template-columns: 80px minmax(0, 1fr);
-  align-items: start;
-  gap: 4px 16px;
-}
-.slot-place > * {
-  grid-column: 2;
-}
-.slot-place > .place-photo,
-.slot-place > .kind-tile {
-  grid-column: 1;
-  grid-row: 1 / span 3;
-}
-.slot-place .badge {
-  flex-shrink: 0;
-}
-.slot-place h3 {
-  font-size: 18px;
 }
 .previous-place {
   overflow: hidden;
@@ -1552,14 +1866,18 @@ button.pin {
   text-overflow: ellipsis;
 }
 .change-reason,
-.edit-wait {
+.edit-wait,
+.plan-wait {
   color: var(--accent);
   font-size: 14px;
   font-weight: 600;
 }
+.plan-wait {
+  width: fit-content;
+}
 .edit-wait {
   width: fit-content;
-  margin: 10px auto;
+  margin: 0 auto 12px;
 }
 .change-summary {
   display: flex;
@@ -1577,14 +1895,13 @@ button.pin {
   font-size: 14px;
   white-space: nowrap;
 }
-/* 일정 사이의 직선거리: 번호 핀 아래로 이어지는 세로선 */
-.leg {
-  margin: -6px 0 -6px 33px;
-  padding: 10px 0 10px 22px;
-  border-left: 2px solid var(--subtle-2);
+/* 대안과 대기 문구는 장소 글자와 왼쪽을 맞춘다. */
+.slot-group > :is(.alternatives, .edit-wait) {
+  margin-left: calc(var(--side) + 14px);
 }
 .alternatives.card {
-  margin-top: 10px;
+  margin-bottom: 16px;
+  padding: 18px;
   border-color: transparent;
   background: var(--subtle);
   scroll-margin-top: calc(var(--header-h) + 40px);
@@ -1612,6 +1929,10 @@ button.pin {
 .columns > aside > .map {
   min-height: 340px;
 }
+/* 일정을 만들기 전에 보여 주는 지도 */
+.columns > .map {
+  min-height: 460px;
+}
 .columns .map:has(.map-legs) {
   min-height: 460px;
 }
@@ -1625,14 +1946,13 @@ button.pin {
 /* ───────── 내 코스 ───────── */
 .trip-card {
   display: grid;
-  grid-template-columns: 80px minmax(0, 1fr);
+  grid-template-columns: 116px minmax(0, 1fr);
   gap: 10px 18px;
 }
 .trip-card > * {
   grid-column: 2;
 }
-.trip-card > .place-photo,
-.trip-card > .kind-tile {
+.trip-card > .photo-fan {
   grid-column: 1;
   grid-row: 1 / span 3;
 }
@@ -1659,6 +1979,7 @@ button.pin {
   font-weight: 600;
 }
 .stop-title time {
+  flex: none;
   color: var(--muted);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
@@ -1985,7 +2306,8 @@ button.pin {
 }
 /* 2 · Shimmer: 400ms 이후 상태 문구에만 한 번 지나가는 빛 띠 */
 @media (prefers-reduced-motion: no-preference) {
-  .edit-wait {
+  .edit-wait,
+  .plan-wait {
     background: linear-gradient(100deg, var(--accent) 38%, #9cc9f2 50%, var(--accent) 62%) 100% 0 /
       230% 100%;
     background-clip: text;
@@ -2015,16 +2337,17 @@ button.pin {
     background: var(--bg);
   }
 }
-.slot.changed {
+.slot.changed::before {
   /* 교체된 장소를 읽을 시간을 주기 위해 배경 강조만 1.6초 동안 유지한다. */
   animation: slot-update calc(4 * var(--dur-3)) var(--ease-out) 1;
 }
-/* 4·6 · SkeletonReveal: 첫 대기에만 자리를 그린다. */
-.skeleton {
+/* 15 · SkeletonReveal: 첫 대기에만 장소 줄과 같은 자리를 그린다. */
+.skeleton > div {
   display: grid;
-  gap: 14px;
-  min-height: 168px;
   align-content: start;
+  gap: 10px;
+  min-height: 92px;
+  padding-top: 4px;
 }
 .skeleton span {
   display: block;
@@ -2037,14 +2360,14 @@ button.pin {
 .skeleton .skeleton-text {
   width: 38%;
 }
-.skeleton .skeleton-badge {
-  width: 22%;
-  height: 24px;
-  border-radius: 999px;
+.skeleton .skeleton-pin {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
 }
 .skeleton .skeleton-title {
   width: 62%;
-  height: 21px;
+  height: 18px;
 }
 .skeleton .skeleton-reason {
   width: 86%;
@@ -2058,19 +2381,15 @@ button.pin {
 .recommendation-slots {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
   list-style: none;
   padding: 0;
   margin: 0;
   scroll-margin-block: 110px 16px;
 }
 .recommendation-slots li {
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--bg);
-  padding: 12px 14px;
+  padding: 12px 14px 0 0;
+  border-top: 2px dashed var(--field);
   font-size: 14px;
-  color: var(--fg);
 }
 .recommendation-slots time {
   font-weight: 700;
@@ -2104,49 +2423,63 @@ button.pin {
     display: block;
   }
 }
-/* 홈 결과 영역에서는 실제 일정 카드와 같은 세로 배치로 기다린다. */
+/* 홈 결과 영역에서는 도착할 시간표와 같은 자리에 시각과 종류를 먼저 쓴다. */
 .recommendation-slots.stacked {
   grid-template-columns: 1fr;
-  gap: 12px;
 }
 .recommendation-slots.stacked li {
-  min-height: 112px;
-  padding: 20px 22px;
-  border-radius: var(--radius-lg);
-  font-size: 15px;
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--side) minmax(0, 1fr);
+  align-content: start;
+  column-gap: 14px;
+  min-height: calc(var(--photo) + 28px);
+  padding: 12px 0 16px;
+  border-top: none;
+  color: var(--muted);
+  font-size: 13px;
+}
+.recommendation-slots.stacked li:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  top: 44px;
+  bottom: -8px;
+  left: calc(var(--side) - 15px);
+  border-left: 2px dashed var(--field);
+}
+.recommendation-slots.stacked time {
+  grid-area: 1 / 1;
+  margin: 0;
+  color: var(--fg);
+  font-size: 20px;
+  font-weight: 750;
+  line-height: 28px;
+  letter-spacing: -0.04em;
+}
+.recommendation-slots.stacked .place-name {
+  grid-area: 1 / 2;
+  margin: 0;
 }
 .recommendation-slots.stacked .place-name::before {
-  width: min(55%, 16rem);
-  height: 16px;
-  border-radius: 8px;
+  width: min(40%, 12rem);
+  height: 14px;
+  border-radius: 7px;
 }
-/* 4 · 대기 칸을 보여 줬던 추천만 장소 내용을 한 번 크로스페이드한다. */
+/* 4 · 대기 칸을 보여 줬던 추천은 장소 이름 자리의 막대가 사라지며 글자가 나타난다. */
 @media (prefers-reduced-motion: no-preference) {
-  .recommendation-reveal .slot-content {
-    position: relative;
-  }
-  .recommendation-reveal .slot-content::before {
+  .recommendation-reveal .slot::after {
     content: '';
     position: absolute;
-    top: 6px;
-    width: min(45%, 12rem);
+    top: 19px;
+    left: calc(var(--side) + 14px);
+    width: min(40%, 12rem);
     height: 14px;
     border-radius: 7px;
     background: color-mix(in srgb, var(--muted) 20%, transparent);
     opacity: 0;
     pointer-events: none;
-    animation: hide-placeholder var(--dur-2) var(--ease-out);
-  }
-  .recommendation-reveal .slot-place {
-    animation: reveal-place var(--dur-2) var(--ease-out);
-  }
-}
-@keyframes reveal-place {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
+    animation: hide-placeholder var(--dur-2) var(--ease-out) backwards;
+    animation-delay: calc(var(--i) * var(--step));
   }
 }
 @keyframes hide-placeholder {
@@ -2157,7 +2490,89 @@ button.pin {
     opacity: 0;
   }
 }
-/* 5 · Toast: 오른쪽 아래, 본문을 가리지 않는다. */
+/* 5 · AgenticBuild·SuccessCheck·ClipPathReveal: 받은 일정을 번호, 점선, 장소 차례로 놓고
+   지도는 원형으로 열어 같은 순서로 번호를 찍는다. 연결선은 KakaoMap이 이어 그린다. */
+@media (prefers-reduced-motion: no-preference) {
+  .fresh .slot .pin,
+  .pin.pop {
+    animation: pin-pop var(--dur-3) var(--ease-spring) backwards;
+    animation-delay: calc(var(--i, 0) * var(--step));
+  }
+  .fresh .slot-group::after {
+    animation: path-down var(--dur-2) var(--ease-out) backwards;
+    animation-delay: calc((var(--i) + 0.6) * var(--step));
+  }
+  .fresh :is(.slot-place > *, .slot-foot) {
+    animation: settle var(--dur-3) var(--ease-out) backwards;
+    animation-delay: calc(var(--i) * var(--step));
+  }
+  .map.opening {
+    animation: map-open var(--dur-4) var(--ease-out);
+  }
+}
+@keyframes pin-pop {
+  from {
+    scale: 0;
+  }
+}
+@keyframes path-down {
+  from {
+    clip-path: inset(0 0 100%);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+@keyframes settle {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+@keyframes map-open {
+  from {
+    clip-path: circle(0% at 50% 45%);
+  }
+  to {
+    clip-path: circle(80% at 50% 45%);
+  }
+}
+/* 7 · TextReveal: 제목의 낱말이 제 줄 아래에서 차례로 올라온다. */
+.word,
+.word > span {
+  display: inline-block;
+}
+.word {
+  clip-path: inset(-0.1em -0.1em -0.15em);
+}
+/* 8 · GenieScroll: 처음 보이는 줄만 아래쪽을 축으로 펼쳐지며 자리를 잡는다. */
+.unfold {
+  opacity: 0;
+  transform: perspective(700px) rotateX(38deg) scaleY(0.25) translateY(60px);
+  transform-origin: 50% 100%;
+}
+.unfold.unfolded {
+  opacity: 1;
+  transform: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .word > span {
+    animation: rise var(--dur-4) var(--ease-out) backwards;
+    animation-delay: calc(var(--i) * 60ms);
+  }
+  .unfold {
+    transition:
+      transform var(--dur-4) var(--ease-out),
+      opacity var(--dur-3) var(--ease-out);
+    transition-delay: calc(var(--i, 0) * 80ms);
+  }
+}
+@keyframes rise {
+  from {
+    transform: translateY(125%);
+  }
+}
+/* 6 · Toast: 오른쪽 아래에서 떠오르고 본문을 가리지 않는다. */
 html:has(.toast) {
   /* 알림 높이와 하단 여백을 빼고 키보드 포커스를 스크롤한다. */
   scroll-padding-bottom: 88px;
@@ -2186,13 +2601,59 @@ html:has(.toast) {
 }
 .toast-enter-active,
 .toast-leave-active {
-  transition: opacity var(--dur-2) var(--ease-out);
+  transition:
+    opacity var(--dur-2) var(--ease-out),
+    transform var(--dur-3) var(--ease-spring),
+    filter var(--dur-2) var(--ease-out);
 }
 .toast-enter-from,
 .toast-leave-to {
   opacity: 0;
+  filter: blur(4px);
+  transform: translateY(16px) scale(0.94);
 }
-/* 7 · CheckboxCheck: 체크 표시만 그린다. */
+/* 16 · NumberPopIn: 바뀐 결과 수만 제자리에서 한 번 튄다. */
+.search-layout p[aria-live] strong {
+  display: inline-block;
+  color: var(--fg);
+}
+/* 17 · DissolveClearInput: 지운 장소 이름이 낱말별로 떠오르며 흩어진다. */
+.dissolve {
+  position: absolute;
+  inset: 0;
+  padding-inline: 19px;
+  display: flex;
+  align-items: center;
+  gap: 0.28em;
+  overflow-x: clip;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.search-field:has(.dissolve) input::placeholder {
+  color: transparent;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .count-pop {
+    animation: count-pop var(--dur-3) var(--ease-spring);
+  }
+  .dissolve span {
+    animation: dissolve var(--dur-4) var(--ease-out) forwards;
+    animation-delay: calc(var(--i) * 45ms);
+  }
+}
+@keyframes count-pop {
+  40% {
+    transform: translateY(-2px) scale(1.12);
+  }
+}
+@keyframes dissolve {
+  to {
+    opacity: 0;
+    filter: blur(6px);
+    transform: translate(var(--dx), var(--dy)) rotate(var(--dr)) scale(1.15);
+  }
+}
+/* 18 · CheckboxCheck: 체크 표시만 그린다. */
 .tick {
   display: inline-grid;
   place-items: center;
@@ -2223,7 +2684,29 @@ html:has(.toast) {
 .dog-choice input:checked + .tick path {
   stroke-dashoffset: 0;
 }
-/* 9 · TabsSliding: 선택 표시를 글자 폭에 맞춰 옮긴다. */
+/* 9 · Form3D: 누른 상자만 살짝 떠오른다. 양식 전체는 기울이지 않는다. */
+.ask {
+  transition:
+    border-color var(--dur-1) var(--ease-out),
+    box-shadow var(--dur-2) var(--ease-out),
+    transform var(--dur-2) var(--ease-out);
+}
+.ask:has(.ask-box input:focus) {
+  box-shadow: var(--shadow-lift);
+  transform: translateY(-4px);
+}
+.auth-form label > :is(input, .weight-field) {
+  border-radius: 999px;
+  transition:
+    border-color var(--dur-1) var(--ease-out),
+    box-shadow var(--dur-2) var(--ease-out),
+    translate var(--dur-2) var(--ease-out);
+}
+.auth-form label:focus-within > :is(input, .weight-field) {
+  box-shadow: var(--shadow-field);
+  translate: 0 -2px;
+}
+/* 10 · TabsSliding: 선택 표시를 글자 폭에 맞춰 옮긴다. */
 .tabs {
   position: relative;
   display: flex;
@@ -2256,6 +2739,213 @@ html:has(.toast) {
 .tabs button[aria-selected='true'] {
   color: #fff;
 }
+/* 날짜 칩과 상단 메뉴: 고른 칸의 면은 선택 표시가 도착한 뒤에 칠한다. */
+.date-chips::before,
+nav::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  width: var(--pill-w, 0);
+  border-radius: 999px;
+  transform: translateX(var(--pill-x, 0));
+  pointer-events: none;
+}
+.date-chips::before {
+  z-index: 1;
+  top: 3px;
+  bottom: 3px;
+  background: var(--fg);
+}
+.date-chips span:not(.sr-only) {
+  position: relative;
+  z-index: 2;
+}
+nav {
+  position: relative;
+  isolation: isolate;
+}
+nav::before {
+  z-index: -1;
+  height: 36px;
+  background: var(--subtle);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sliding:is(.date-chips, nav)::before {
+    transition:
+      transform var(--dur-3) var(--ease-spring),
+      width var(--dur-3) var(--ease-out);
+  }
+  .sliding.date-chips .chosen {
+    transition:
+      background 0s var(--dur-3),
+      border-color 0s var(--dur-3),
+      color var(--dur-2) var(--ease-out);
+  }
+  .sliding > .router-link-active,
+  .sliding > .active {
+    transition: background 0s var(--dur-3);
+  }
+}
+/* 11 · DropdownMorph: 한 줄이 그대로 넓어지며 내용이 펼쳐지고 화살표가 돈다. */
+.morph[open] > summary .chevron {
+  transform: rotate(180deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .chevron {
+    transition: transform var(--dur-3) var(--ease-spring);
+  }
+  .morph::details-content {
+    height: 0;
+    margin-inline: -6px;
+    padding-inline: 6px;
+    overflow: clip;
+    opacity: 0;
+    transition:
+      height var(--dur-3) var(--ease-out),
+      opacity var(--dur-3) var(--ease-out),
+      content-visibility var(--dur-3) allow-discrete;
+  }
+  .morph[open]::details-content {
+    height: auto;
+    opacity: 1;
+  }
+  .plan-bar[open] :is(.ask, .trip-conditions > *) {
+    animation: settle var(--dur-3) var(--ease-out) backwards;
+  }
+  .plan-bar[open] .trip-conditions > :nth-child(1) {
+    animation-delay: 60ms;
+  }
+  .plan-bar[open] .trip-conditions > :nth-child(2) {
+    animation-delay: 100ms;
+  }
+  .plan-bar[open] .trip-conditions > :nth-child(3) {
+    animation-delay: 140ms;
+  }
+}
+/* 12 · Tilt3D: 사진만 커서 쪽으로 기울고 빛이 따라온다. */
+.place-photo {
+  transition: transform var(--dur-3) var(--ease-spring);
+}
+.place-photo::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    circle at var(--glare-x, 50%) var(--glare-y, 50%),
+    var(--glare),
+    transparent 60%
+  );
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-2) var(--ease-out);
+}
+.place-photo.tilting {
+  transform: perspective(800px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg))
+    scale(1.03);
+  transition: transform var(--dur-1) var(--ease-out);
+}
+.place-photo.tilting::after {
+  opacity: 1;
+}
+/* 13 · CylinderCarousel: 다섯 면짜리 원통이 한 칸 도는 것처럼 누른 방향으로 사진을 넘긴다. */
+.place-photo.banner {
+  container-type: inline-size;
+  perspective: 1200px;
+}
+.turn-next-enter-active,
+.turn-next-leave-active,
+.turn-prev-enter-active,
+.turn-prev-leave-active {
+  --face: 0deg;
+  backface-visibility: hidden;
+  transform: translateZ(-69cqw) rotateY(var(--face)) translateZ(69cqw);
+  transition: transform var(--dur-4) var(--ease-out);
+}
+.turn-next-leave-active,
+.turn-prev-leave-active {
+  position: absolute;
+  inset: 0;
+}
+.turn-next-enter-from,
+.turn-prev-leave-to {
+  --face: 72deg;
+}
+.turn-prev-enter-from,
+.turn-next-leave-to {
+  --face: -72deg;
+}
+/* 14 · AvatarGroupHover: 목록 줄에 커서나 포커스가 오면 같은 장소의 번호가 떠오른다. */
+.pin {
+  transition: transform var(--dur-2) var(--ease-spring);
+}
+.pin.lift {
+  transform: translateY(-6px) scale(1.2);
+}
+:is(.slot-group, .place):focus-within .pin {
+  transform: translateY(-3px);
+}
+@media (hover: hover) and (pointer: fine) {
+  :is(.slot-group, .place):hover .pin {
+    transform: translateY(-3px);
+  }
+}
+/* 20 · CardStackHover: 들르는 곳을 겹쳐 두고 코스에 커서나 포커스가 오면 부채처럼 펼친다. */
+.photo-fan {
+  --tile: 54px;
+  --shift: 12px;
+  --lean: 4deg;
+  --spread: 37px;
+  position: relative;
+  height: 64px;
+}
+.photo-fan > :is(.place-photo, .kind-tile).sm {
+  position: absolute;
+  top: 5px;
+  left: calc(50% - var(--tile) / 2);
+  width: var(--tile);
+  height: var(--tile);
+  border: 2px solid var(--bg);
+  transform: translateX(calc(var(--o) * var(--shift))) rotate(calc(var(--o) * var(--lean)));
+  transition: transform var(--dur-3) var(--ease-spring) calc(var(--d) * 30ms);
+}
+.trip-card:focus-within .photo-fan {
+  --shift: var(--spread);
+  --lean: 7deg;
+}
+@media (hover: hover) and (pointer: fine) {
+  .trip-card:hover .photo-fan {
+    --shift: var(--spread);
+    --lean: 7deg;
+  }
+}
+/* 22 · LearnMoreHover: 다른 화면으로 가는 글 링크는 올리거나 포커스할 때만 화살표가 밀려 나온다. */
+a.link {
+  position: relative;
+}
+a.link::after {
+  content: '›' / '';
+  position: absolute;
+  left: 100%;
+  opacity: 0;
+  transform: translateX(-5px);
+  transition:
+    opacity var(--dur-1) var(--ease-out),
+    transform var(--dur-3) var(--ease-spring);
+}
+/* 되돌아가는 링크는 화살표가 이미 왼쪽에 있다. */
+.link.back::after {
+  content: none;
+}
+a.link:focus-visible::after {
+  opacity: 1;
+  transform: translateX(2px);
+}
+@media (hover: hover) and (pointer: fine) {
+  a.link:hover::after {
+    opacity: 1;
+    transform: translateX(2px);
+  }
+}
 
 /* ───────── 화면 폭 ───────── */
 @media (max-width: 1050px) {
@@ -2287,6 +2977,7 @@ html:has(.toast) {
     height: 360px;
     min-height: 0;
   }
+  .columns > .map,
   .columns > aside > .map,
   .columns .map:has(.map-legs),
   .home-result .columns > aside > .map {
@@ -2302,10 +2993,8 @@ html:has(.toast) {
   .filters > .primary {
     align-self: end;
   }
-  .suggestions {
-    gap: 24px 14px;
-  }
-  .suggestions.recent-list {
+  .picks,
+  .recent-list {
     grid-template-columns: 1fr;
   }
   main.wrap {
@@ -2366,7 +3055,6 @@ html:has(.toast) {
   nav > a {
     padding: 0 10px;
   }
-  .suggestions,
   .row {
     grid-template-columns: 1fr;
   }
@@ -2392,9 +3080,45 @@ html:has(.toast) {
     width: 64px;
     height: 64px;
   }
-  .slot-place,
   .trip-card {
     grid-template-columns: 64px minmax(0, 1fr);
+  }
+  .photo-fan {
+    --tile: 46px;
+    --shift: 8px;
+    --spread: 14px;
+  }
+  .route,
+  .recommendation-slots.stacked {
+    --side: 88px;
+    --photo: 64px;
+  }
+  .pick {
+    grid-template-columns: 20px minmax(0, 1fr) auto;
+    gap: 10px;
+  }
+  .pick .place-photo {
+    width: 72px;
+    height: 72px;
+  }
+  .slot {
+    column-gap: 10px;
+    padding-right: 0;
+  }
+  .slot:has(.place-photo) {
+    padding-right: calc(var(--photo) + 10px);
+  }
+  .slot::before {
+    inset-inline: -8px;
+  }
+  .slot-when time {
+    font-size: 17px;
+  }
+  .slot-foot {
+    flex-wrap: wrap;
+  }
+  .slot-group > :is(.alternatives, .edit-wait) {
+    margin-left: 0;
   }
   .ask input:not([type='radio'], [type='checkbox']) {
     font-size: 17px;
@@ -2406,25 +3130,26 @@ html:has(.toast) {
   .page-head {
     flex-wrap: wrap;
   }
+  .home-result-head h2,
   .slot-group,
-  .place.card {
+  .place {
     scroll-margin-top: 120px;
   }
 }
 @media (max-width: 560px) {
-  .forecast {
-    padding: 12px;
-  }
   .hours {
     grid-template-columns: 1fr;
+    gap: 6px;
   }
   .hours > div {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: 128px minmax(0, 1fr);
     align-items: center;
   }
-  .hour-head,
-  .hour-source {
-    grid-column: 1 / -1;
+  .hours .wet {
+    margin: 0 -10px;
+  }
+  .hour-flag {
+    order: 3;
   }
 }
 @media (prefers-reduced-motion: reduce) {

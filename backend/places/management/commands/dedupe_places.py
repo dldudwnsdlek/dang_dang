@@ -41,6 +41,8 @@ class Command(BaseCommand):
                 dict.fromkeys(ids + (value if isinstance(value, list) else [value]))
             )
         keep.tags = list(dict.fromkeys(keep.tags + other.tags))
+        if not keep.photo_urls:
+            keep.photo_urls = other.photo_urls
         for field in ("road_address", "open_hours_raw", "closed_days_raw", "hours"):
             if not getattr(keep, field) and getattr(other, field):
                 setattr(keep, field, getattr(other, field))

@@ -3,6 +3,7 @@ import { useRouter, useRoute } from 'vue-router'
 import { computed, nextTick, onUnmounted, ref, provide } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useDogsStore } from '@/stores/dogs'
+import { useSlidingPill } from '@/utils/motion'
 const auth = useAuthStore()
 const router = useRouter(),
   route = useRoute()
@@ -10,6 +11,8 @@ const router = useRouter(),
 const returnPath = computed(() =>
   ['login', 'signup'].includes(route.name) ? route.query.next : route.fullPath,
 )
+const menu = ref(null)
+useSlidingPill(menu, '.router-link-active, .active', () => route.path)
 const toast = ref('')
 const announcement = ref('')
 let timer
@@ -45,7 +48,7 @@ async function logout() {
       <RouterLink class="brand" to="/"
         ><img width="42" height="42" src="/dog.svg" alt="" />댕댕트립</RouterLink
       >
-      <nav aria-label="주 메뉴">
+      <nav ref="menu" aria-label="주 메뉴">
         <RouterLink to="/">홈</RouterLink>
         <RouterLink to="/places" :class="{ active: route.name === 'place' }">장소 찾기</RouterLink>
         <RouterLink to="/courses/new" :class="{ active: ['course', 'shared'].includes(route.name) }"
@@ -97,7 +100,7 @@ async function logout() {
   <footer class="site-footer">
     <div class="wrap">
       <p>
-        장소 사진 한국관광공사(공공누리 제1·3유형) · 장소 자료
+        장소 사진 한국관광공사(공공누리 제1·3유형)·팀 수집 자료 · 장소 자료
         한국문화정보원·한국관광공사·식품안전나라·서울시
       </p>
       <p>동반 규정은 자료 작성일 기준이에요. 방문 전에 장소에 한 번 더 확인해 주세요.</p>

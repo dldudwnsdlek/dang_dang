@@ -3,7 +3,9 @@ import { computed, ref, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { messageOf } from '@/utils/errors'
+import { motionAllowed } from '@/utils/motion'
 import { reviewsApi } from '@/api/reviews'
+import BurstDots from '@/components/common/BurstDots.vue'
 import ReviewCard from '@/components/reviews/ReviewCard.vue'
 const route = useRoute(),
   router = useRouter(),
@@ -16,6 +18,7 @@ const review = ref(null),
   error = ref(''),
   likeError = ref(''),
   heartPop = ref(false),
+  dots = ref(0),
   text = ref(''),
   reason = ref(''),
   reporting = ref(false),
@@ -79,7 +82,8 @@ function like() {
     likeError.value = ''
     r.liked = !liked
     r.like_count = count + (liked ? -1 : 1)
-    heartPop.value = !liked && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    heartPop.value = !liked && motionAllowed()
+    dots.value = heartPop.value ? dots.value + 1 : 0
     try {
       const { data } = await reviewsApi.like(id, liked)
       // 등록은 최신 개수를 반환하고 취소는 응답 본문이 없다.
@@ -88,6 +92,7 @@ function like() {
       r.liked = liked
       r.like_count = count
       heartPop.value = false
+      dots.value = 0
       likeError.value = messageOf(e)
     }
   })
@@ -103,7 +108,7 @@ function report() {
 <template>
   <div class="actions between heading">
     <h1>방문 후기</h1>
-    <RouterLink class="link" to="/reviews">후기 목록 →</RouterLink>
+    <RouterLink class="link" to="/reviews">후기 목록</RouterLink>
   </div>
   <p v-if="error" class="error" role="alert">{{ error }}</p>
   <span class="sr-only" role="status">{{ reportMessage }}</span>
@@ -124,20 +129,23 @@ function report() {
           :aria-describedby="likeError ? 'like-error' : undefined"
           @click="like"
         >
-          <svg
-            width="20"
-            height="20"
-            viewBox="0 0 24 24"
-            aria-hidden="true"
-            :class="{ 'heart-pop': heartPop }"
-            @animationend.self="heartPop = false"
-          >
-            <path
-              d="M12 20.5C9 18 2.5 13.5 2.5 8.3a5.3 5.3 0 0 1 9.5-3.1 5.3 5.3 0 0 1 9.5 3.1C21.5 13.5 15 18 12 20.5Z"
-              stroke-width="1.8"
-              stroke-linejoin="round"
-            />
-          </svg>
+          <span class="heart">
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+              :class="{ 'heart-pop': heartPop }"
+              @animationend.self="heartPop = false"
+            >
+              <path
+                d="M12 20.5C9 18 2.5 13.5 2.5 8.3a5.3 5.3 0 0 1 9.5-3.1 5.3 5.3 0 0 1 9.5 3.1C21.5 13.5 15 18 12 20.5Z"
+                stroke-width="1.8"
+                stroke-linejoin="round"
+              />
+            </svg>
+            <BurstDots v-if="dots" :key="dots" />
+          </span>
           좋아요 {{ review.like_count }}
         </button>
         <span id="like-error" role="alert" :class="likeError ? 'error' : 'sr-only'">{{
@@ -198,6 +206,10 @@ function report() {
 <style scoped>
 .like-button {
   font-variant-numeric: tabular-nums;
+}
+.heart {
+  position: relative;
+  display: grid;
 }
 .like-button svg {
   fill: none;

@@ -5,7 +5,7 @@ from django.db import transaction
 
 from places.models import PetPolicy, PlaceSupply, SupplyItem
 from places.services.hours import parse_hours
-from places.services.policy_text import SUPPLY_ITEMS, analyze_policy
+from places.services.policy_text import CSV_AREA_SOURCE, SUPPLY_ITEMS, analyze_policy
 
 
 class Command(BaseCommand):
@@ -33,6 +33,10 @@ class Command(BaseCommand):
                 stats["확인된 곳(건너뜀)"] += 1
                 continue
             found = analyze_policy(policy.raw_policy)
+            if policy.area_source == CSV_AREA_SOURCE:
+                found.update(
+                    area=policy.area, area_source=policy.area_source, parse_status="parsed"
+                )
             policy.area, policy.area_source = found["area"], found["area_source"]
             policy.extra_fee, policy.parse_status = found["extra_fee"], found["parse_status"]
             policy.save(update_fields=["area", "area_source", "extra_fee", "parse_status"])

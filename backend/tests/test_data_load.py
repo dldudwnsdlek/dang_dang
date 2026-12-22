@@ -511,7 +511,7 @@ def test_category_and_both_source_ids_survive_merge_and_reload(db, tmp_path):
     assert not p.policy.pet_allowed
 
 
-def test_team_csv_adds_eligible_places_preserving_existing_records(db, tmp_path):
+def test_team_csv_adds_eligible_places_preserving_existing_records(db, tmp_path, api):
     existing = Place.objects.create(
         name="기존 카페",
         kind="cafe",
@@ -524,6 +524,9 @@ def test_team_csv_adds_eligible_places_preserving_existing_records(db, tmp_path)
         source_written_at=date(2025, 3, 24),
     )
     PetPolicy.objects.create(place=existing, pet_allowed=False, verified_at=date(2026, 12, 15))
+    cafe_photo = "https://example.com/cafe.jpg"
+    restaurant_photo = "https://example.com/restaurant.jpg"
+    restaurant_second_photo = "https://example.com/restaurant-terrace.jpg"
     new_address = "서울특별시 성동구 마조로 8"
     new = kcisa_row(
         "새 식당",
@@ -538,9 +541,15 @@ def test_team_csv_adds_eligible_places_preserving_existing_records(db, tmp_path)
     path = write_csv(
         tmp_path / "places.csv",
         [
-            {**kcisa_row("기존 카페", road_address=ADDR), "기본 정보_장소설명": "카페"},
-            {**new, "기본 정보_장소설명": "한식"},
-            {**new, "기본 정보_장소설명": "한식"},
+            {
+                **kcisa_row("기존 카페", road_address=ADDR),
+                "기본 정보_장소설명": "카페",
+                "사진1_URL": cafe_photo,
+                "사진2_URL": cafe_photo,
+                "사진3_URL": "http://example.com/invalid.jpg",
+            },
+            {**new, "기본 정보_장소설명": "한식", "사진1_URL": restaurant_photo},
+            {**new, "기본 정보_장소설명": "한식", "사진2_URL": restaurant_second_photo},
             {**kcisa_row("기존 카페", road_address=ADDR, lat="37.6"), "기본 정보_장소설명": "카페"},
             {**kcisa_row("호프", category="식당"), "기본 정보_장소설명": "호프,요리주점"},
             {**kcisa_row("숙소", category="펜션"), "기본 정보_장소설명": "펜션"},
@@ -550,10 +559,17 @@ def test_team_csv_adds_eligible_places_preserving_existing_records(db, tmp_path)
     args = (str(path), "--review-output", str(review))
     run("load_team_places", *args, "--dry-run")
     assert Place.objects.count() == 1
+    existing.refresh_from_db()
+    assert existing.photo_urls == []
+
+    assert "새 장소 생략 2행" in run("load_team_places", *args, "--photos-only")
+    assert Place.objects.count() == 1
+    existing.refresh_from_db()
+    assert existing.photo_urls == [cafe_photo]
 
     run("load_team_places", *args)
     assert [r["처리"] for r in read_rows(review)] == [
-        "기존 장소 연결",
+        "이미 반영",
         "신규",
         "CSV 중복 병합",
         "동일 장소·좌표 재확인",
@@ -565,11 +581,48 @@ def test_team_csv_adds_eligible_places_preserving_existing_records(db, tmp_path)
     existing.refresh_from_db()
     assert existing.source == "kcisa" and existing.source_written_at == date(2025, 3, 24)
     assert not existing.policy.pet_allowed and existing.policy.verified_at == date(2026, 12, 15)
+    assert existing.photo_urls == [cafe_photo]
+    assert len(existing.source_ids["team_csv"]) == 1
     restaurant = Place.objects.get(name="새 식당")
     assert restaurant.kind == "restaurant" and restaurant.policy.pet_allowed
     assert restaurant.hours is None and restaurant.policy.area is None
     assert restaurant.policy.verified_at is None
     assert len(restaurant.source_ids["team_csv"]) == 2
+    expected_photos = [restaurant_photo, restaurant_second_photo]
+    assert restaurant.photo_urls == expected_photos
+    assert api.get(f"/api/v1/places/{restaurant.id}/").data["photo_urls"] == expected_photos
+    assert api.get("/api/v1/places/", {"q": restaurant.name}).data["results"][0]["photo_urls"] == (
+        expected_photos
+    )
+
+    without_photos = write_csv(
+        tmp_path / "legacy.csv",
+        [{**kcisa_row("기존 카페", road_address=ADDR), "기본 정보_장소설명": "카페"}],
+    )
+    run("load_team_places", str(without_photos))
+    existing.refresh_from_db()
+    assert existing.photo_urls == [cafe_photo]
+
+
+def test_team_csv_can_use_dog_access_flags_for_existing_place(db, tmp_path, api):
+    row = kcisa_row("실내 카페", has_indoor="Y", has_outdoor="N", restrictions="실외만 동반 가능")
+    path = str(write_csv(tmp_path / "areas.csv", [row]))
+    run("load_team_places", path)
+    place = Place.objects.get()
+    assert place.policy.area == "outdoor"
+
+    run("load_team_places", path, "--apply-area-flags", "--dry-run")
+    place.policy.refresh_from_db()
+    assert place.policy.area == "outdoor"
+    run("load_team_places", path, "--apply-area-flags")
+    run("prepare_places")
+    place.policy.refresh_from_db()
+    assert place.policy.area == "indoor"
+    assert "실외만 동반 가능" in place.policy.raw_policy
+    assert place.policy.verified_at is None
+    result = api.get(f"/api/v1/places/{place.pk}/check/?area=indoor")
+    assert result.data["policy"]["area"] == "indoor"
+    assert "AREA_UNKNOWN" not in {reason["code"] for reason in result.data["reasons"]}
 
 
 def test_mfds_export_with_incorrect_dimensions(db, tmp_path):

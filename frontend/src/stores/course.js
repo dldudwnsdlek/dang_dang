@@ -62,8 +62,8 @@ export const useCourseStore = defineStore('course', () => {
       draft.value = {
         result,
         params,
-        title:
-          params.visit_date.slice(5).replace('-', '/') + ' ' + result.base_place.name + ' 나들이',
+        // 날짜는 일정과 코스 목록에 따로 보이므로 이름에는 장소만 담는다. 이름은 50자까지 저장한다.
+        title: (result.base_place.name + ' 나들이').slice(0, 50),
         key: crypto.randomUUID(),
       }
       if (showSlots) newPreview.value = { reveal: waitingTimes.value.length > 0 }

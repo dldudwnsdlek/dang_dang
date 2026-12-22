@@ -1,7 +1,11 @@
 <script setup>
-defineProps({ status: { type: String, required: true } })
-const LABEL = { ok: '조건 충족', check: '확인 필요', no: '조건 불일치' }
+import { badgeText } from '@/utils/place'
+defineProps({
+  status: { type: String, required: true },
+  // 넘기면 확인하지 못한 항목(시간·구역)까지 배지 하나로 알린다.
+  check: Object,
+})
 </script>
 <template>
-  <span class="badge" :class="status">{{ LABEL[status] }}</span>
+  <span class="badge" :class="status">{{ badgeText(status, check?.badges) }}</span>
 </template>

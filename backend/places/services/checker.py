@@ -115,7 +115,7 @@ def check_place(p: PlaceFacts, req: Request) -> CheckResult:
         elif p.area not in ("outdoor", "both"):
             check.append(("AREA_UNKNOWN", "반려견이 이용할 수 있는 구역을 아직 확인하지 못했어요."))
     elif p.area is None:  # 구역을 요청하지 않았는데 모를 때는 안내만
-        check.append(("AREA_UNCONFIRMED", "이용 구역은 아직 확인하지 못했어요."))
+        check.append(("AREA_UNCONFIRMED", "실내·야외 중 어디서 함께할 수 있는지 확인해 주세요."))
 
     # 4) 거리(반경)와 좌표
     if p.lat is None or p.lng is None:
