@@ -133,3 +133,28 @@ it('일정 화면은 알림 문장 자리에 버튼을 함께 두고 실내를 �
   expect(wrapper.get('button').text()).toBe('예보 없음')
   expect(wrapper.text()).not.toContain('일정은 유지돼요.')
 })
+
+it('중기예보는 일정 시각 대신 오전·오후로 표시하고 최저기온만으로 실내를 권하지 않는다', () => {
+  const wrapper = mount(WeatherStrip, {
+    props: {
+      times: ['10:00', '12:00', '14:00'],
+      weather: {
+        available: true,
+        hours: [],
+        city: '서울',
+        low: -6,
+        high: 4,
+        source: '기상청 중기예보',
+        base: '2026-12-22 18:00',
+        periods: [
+          { period: '오전', pop: 10, pty: 0, sky: 1, high: 4 },
+          { period: '오후', pop: 60, pty: 0, sky: 4, high: 4 },
+        ],
+      },
+    },
+  })
+  expect(wrapper.text()).toContain('최저 -6℃ / 최고 4℃')
+  expect(wrapper.findAll('.hours > div')).toHaveLength(2)
+  expect(wrapper.get('.wet').text()).toContain('오후')
+  expect(wrapper.get('.hours').text()).not.toContain('14:00')
+})

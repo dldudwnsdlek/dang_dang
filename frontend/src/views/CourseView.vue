@@ -4,6 +4,7 @@ import StatusBadge from '@/components/common/StatusBadge.vue'
 import BurstDots from '@/components/common/BurstDots.vue'
 import CourseShare from '@/components/CourseShare.vue'
 import WeatherStrip from '@/components/WeatherStrip.vue'
+import { indoorReason, weatherAt } from '@/utils/weather'
 import { forecast } from '@/api/weather'
 import { ref, computed, onBeforeUnmount, onMounted, inject, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -140,8 +141,10 @@ const cafeAdvice = computed(() => {
     (i) => i.order === 3 && (i.place.area === 'outdoor' || i.place.area == null),
   )
   if (!cafe || !saved.value.weather?.available) return null
-  const hour = saved.value.weather.hours?.find((h) => h.time.slice(0, 2) === cafe.time.slice(0, 2))
-  return hour && (hour.pop >= 60 || hour.pty > 0 || hour.tmp <= 0) ? { item: cafe, hour } : null
+  const hour = weatherAt(saved.value.weather, cafe.time)
+  if (!hour || !indoorReason(hour)) return null
+  const reason = hour.pty || hour.pop >= 60 ? '강수확률 ' + hour.pop + '%' : indoorReason(hour)
+  return { item: cafe, reason: hour.period ? hour.period + ' ' + reason : reason }
 })
 function suggestEdit() {
   if (!editMessage.value.trim())
@@ -474,12 +477,7 @@ async function swap(item, next, isUndo = false) {
             <div role="status">
               <p v-if="cafeAdvice" class="forecast-summary">
                 <strong>{{ cafeAdvice.item.time }} · {{ cafeAdvice.item.place.name }}</strong>
-                {{
-                  cafeAdvice.hour.pty || cafeAdvice.hour.pop >= 60
-                    ? '강수확률 ' + cafeAdvice.hour.pop + '%'
-                    : '기온 ' + cafeAdvice.hour.tmp + '℃'
-                }}
-                예보예요.
+                {{ cafeAdvice.reason }} 예보예요.
                 {{
                   cafeAdvice.item.place.area === 'outdoor'
                     ? '자료에서 확인한 동반 구역은 야외예요.'

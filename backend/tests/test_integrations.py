@@ -27,15 +27,18 @@ def rows(base, nx=60, ny=127):
 def test_weather_window_at_1710(places, settings):
     settings.KMA_SERVICE_KEY = "test"
     now = timezone.make_aware(datetime(2026, 12, 19, 17, 9))
-    with patch("weather.service.timezone.localtime", return_value=now), patch(
-        "weather.clients.kma.fetch", return_value=[]
-    ) as call:
+    with (
+        patch("weather.service.timezone.localtime", return_value=now),
+        patch("weather.clients.kma.fetch", return_value=[]) as call,
+        patch("weather.clients.kma.fetch_mid", return_value={"wf5Am": "맑음", "rnSt5Am": 10}),
+    ):
         next_day = now.date() + timedelta(days=4)
-        assert service.weather_for(places["느티공원"], next_day)["reason"] == "OUT_OF_RANGE"
+        assert service.weather_for(places["느티공원"], next_day)["periods"][0]["pop"] == 10
         call.assert_not_called()
-    with patch(
-        "weather.service.timezone.localtime", return_value=now + timedelta(minutes=1)
-    ), patch("weather.clients.kma.fetch", return_value=[]) as call:
+    with (
+        patch("weather.service.timezone.localtime", return_value=now + timedelta(minutes=1)),
+        patch("weather.clients.kma.fetch", return_value=[]) as call,
+    ):
         assert service.weather_for(places["느티공원"], next_day)["reason"] == "UPSTREAM"
         call.assert_called_once()
         assert call.call_args.args[2].hour == 17
@@ -91,12 +94,14 @@ def test_check_integrations_live_uses_real_contract_without_writing_places(
     settings.GMS_BASE_URL = "https://example.invalid/v1"
     settings.LLM_MODEL = "test"
     out = StringIO()
-    with patch("weather.clients.kma.fetch", side_effect=lambda x, y, t: rows(t, x, y)), patch(
-        "places.services.kto.call", side_effect=[([LIST_ITEM], 1), ([DETAIL_ITEM], 1)]
-    ), patch(
-        "ai.clients.gms.complete",
-        return_value=('{"mode":"edit","replace_order":3,"area":"indoor"}', 15, 20),
-    ) as gms:
+    with (
+        patch("weather.clients.kma.fetch", side_effect=lambda x, y, t: rows(t, x, y)),
+        patch("places.services.kto.call", side_effect=[([LIST_ITEM], 1), ([DETAIL_ITEM], 1)]),
+        patch(
+            "ai.clients.gms.complete",
+            return_value=('{"mode":"edit","replace_order":3,"area":"indoor"}', 15, 20),
+        ) as gms,
+    ):
         call_command("check_integrations", "--live", stdout=out)
         assert not Place.objects.exists()
         assert "never-show-this-key" not in out.getvalue()

@@ -11,6 +11,7 @@ from courses.services.scoring import is_bad_weather
 from places.services.geo import latlon_to_grid
 
 from .clients import kma
+from .mid import mid_forecast
 from .models import WeatherForecast
 
 FIELDS = ("tmp", "pop", "pty", "sky")
@@ -89,6 +90,9 @@ def ingest(rows, nx, ny, base):
 
 
 def at_hour(weather, time):
+    if weather and weather.get("periods"):
+        period = "오전" if time[:2] < "12" else "오후"
+        return next((p for p in weather["periods"] if p["period"] in (period, "하루")), None)
     return next((h for h in (weather or {}).get("hours", []) if h["time"][:2] == time[:2]), None)
 
 
@@ -124,19 +128,21 @@ def weather_for(place, day, *, course=None):
             base="11:00" if rain else "08:00",
             cached=False,
         )
-    return forecast_at(float(place.lat), float(place.lng), day)
+    return forecast_at(float(place.lat), float(place.lng), day, place.sido, place.sigungu)
 
 
 def region_weather(region, day):
     """여행지를 정하기 전에 보는 지역 날씨. 시연 모드에서도 실제 예보만 쓴다."""
-    return forecast_at(*REGION_POINTS[region], day)
+    return forecast_at(*REGION_POINTS[region], day, region)
 
 
-def forecast_at(lat, lng, day):
+def forecast_at(lat, lng, day, region, district=""):
     result = dict(date=day.isoformat(), available=False, hours=[])
     base = publication()
-    if not timezone.localdate() <= day <= last_day(base):
+    if day < timezone.localdate():
         return dict(result, reason="OUT_OF_RANGE")
+    if day > last_day(base):
+        return mid_forecast(day, region, district)
     nx, ny = latlon_to_grid(lat, lng)
     query = WeatherForecast.objects.filter(nx=nx, ny=ny, fcst_date=day)
     cached = query.filter(base_date=base.date(), base_time=base.time()).exists()
