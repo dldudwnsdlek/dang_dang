@@ -32,17 +32,6 @@ it('자료에 적힌 구역을 이유 앞에 쓰고 이유가 없으면 방문�
   expect(wrapper.get('.reason').text()).toBe('실내 · 자료 기준으로 방문 가능한 시간이에요.')
 })
 
-it('방문 시각을 정하지 않은 검색에서는 구역만 쓰고 시간은 말하지 않는다', () => {
-  const wrapper = mount(PlaceInfo, {
-    props: {
-      place: { ...place, area: 'indoor' },
-      check: { reasons: [], badges: [] },
-      anytime: true,
-    },
-  })
-  expect(wrapper.get('.reason').text()).toBe('실내')
-})
-
 it('같은 이유는 몇 번째에 있어도 같은 글씨로 쓴다', () => {
   const look = (reasons) => {
     const wrapper = mount(PlaceInfo, { props: { place, check: { reasons, badges: [] } } })

@@ -5,7 +5,6 @@ import { placesApi } from '@/api/places'
 import { kinds, districts } from '@/utils/trip'
 import { messageOf } from '@/utils/errors'
 import { motionAllowed } from '@/utils/motion'
-import StatusBadge from '@/components/common/StatusBadge.vue'
 import PlaceCard from '@/components/PlaceCard.vue'
 import KakaoMap from '@/components/map/KakaoMap.vue'
 const route = useRoute(),
@@ -237,7 +236,6 @@ function reset() {
           <div>
             <span class="skeleton-title"></span>
             <span class="skeleton-text"></span>
-            <span class="skeleton-reason"></span>
           </div>
         </div>
       </div>
@@ -254,7 +252,6 @@ function reset() {
           :place="p"
           :index="i + 1"
           :selected="selected === p.id"
-          anytime
           @select="select"
           @hover="hovered = $event"
           :to="{ path: '/places/' + p.id, query: { ...route.query, selected: p.id } }"
@@ -281,10 +278,7 @@ function reset() {
     <KakaoMap :markers="result?.results" :selected="selected" :hovered="hovered" @select="select">
       <template v-if="selectedPlace" #selection>
         <div class="map-selection" aria-live="polite">
-          <div class="actions">
-            <strong>{{ selectedPlace.name }}</strong>
-            <StatusBadge :status="selectedPlace.check.status" :check="selectedPlace.check" />
-          </div>
+          <strong>{{ selectedPlace.name }}</strong>
           <RouterLink
             class="link"
             :to="{ path: '/places/' + selectedPlace.id, query: route.query }"

@@ -173,10 +173,7 @@ function draw(resize = false) {
     if (existing) return point
     if (!fit && !map.getBounds().contain(point)) fit = true
     const button = document.createElement('button')
-    button.className =
-      'pin ' +
-      (props.course ? 'number' : p.check?.status || '') +
-      (p.id === props.selected ? ' selected' : '')
+    button.className = 'pin number' + (p.id === props.selected ? ' selected' : '')
     if (props.course && (props.fresh || drawn)) {
       button.classList.add('pop')
       button.style.setProperty('--i', props.fresh ? index : 0)
@@ -290,9 +287,7 @@ onBeforeUnmount(() => {
             :aria-pressed="selected === p.id"
             @click="emit('select', p.id)"
           >
-            <span class="pin" :class="course ? 'number' : p.check?.status">{{
-              p.order ?? i + 1
-            }}</span><span
+            <span class="pin number">{{ p.order ?? i + 1 }}</span><span
               >{{ p.name
               }}<small class="fine" v-if="p.leg_m != null">
                 · 직선 {{ distance(p.leg_m) }}</small

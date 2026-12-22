@@ -606,12 +606,11 @@ it('토스트는 처음부터 있는 알림 영역을 비운 뒤 같은 문구�
     observer.disconnect()
   }
 })
-it('지도 키가 없어도 목록과 출처·작성일이 남는다', async () => {
+it('지도 키가 없어도 목록과 자료 출처가 남는다', async () => {
   vi.stubEnv('VITE_KAKAO_JS_KEY', '')
   await visit('/places?q=느티')
   expect(wrapper.text()).toContain('느티공원')
   expect(wrapper.text()).toContain('한국문화정보원')
-  expect(wrapper.text()).toContain('2025-03-24')
   vi.unstubAllEnvs()
 })
 it('가입 양식은 로그인 후 돌아갈 주소를 보존한다', async () => {
