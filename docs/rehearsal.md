@@ -43,7 +43,7 @@ Chrome에서 요청 시작부터 응답 헤더 수신까지 측정했습니다. 
 ```sh
 cd backend
 source .venv/bin/activate
-export DJANGO_DB_NAME=rehearsal.sqlite3
+export DJANGO_DB_NAME=demo.sqlite3
 export DJANGO_DEBUG=True DEMO_WEATHER=True DEMO_RAIN=False
 python manage.py migrate
 if [ "$(python manage.py shell -v 0 -c 'from places.models import Place; print(Place.objects.count())')" = 0 ]; then
@@ -56,7 +56,8 @@ python manage.py runserver 127.0.0.1:8000
 ```
 
 - 처음 실행하면 시연용 비밀번호를 터미널에서 입력합니다. 기본 이메일은 `rehearsal@example.test`입니다. 전용 계정만 사용하며 기존 회원의 비밀번호를 바꾸지 않습니다. 같은 방문일로 다시 실행하면 코스가 중복되지 않습니다.
-- 콩이 5kg, 보리 15kg과 지난 코스를 준비합니다. 12월 19일에는 12월 13일을 사용합니다. 12월 21~26일에 다시 실행하면 기획서의 12월 20일 코스를 준비합니다. 후기는 자동으로 작성하지 않습니다.
+- 콩이 5kg, 보리 15kg과 지난 코스를 준비합니다. 12월 19일에는 12월 13일을 사용합니다. 12월 21~26일에 다시 실행하면 기획서의 12월 20일 코스를 준비합니다. 이 회원의 후기는 자동으로 작성하지 않습니다.
+- `seed_community`는 예시 회원 10명의 공개 코스, 추천 코스, 장소 후기와 댓글을 넣습니다. 팀이 쓴 예시 글이며 로그인할 수 없는 계정으로 저장합니다. 실제 방문 기록이나 사용자 평가 결과로 인용하지 않습니다.
 - Vue는 [기본 실행법](../README.md#vue)에 따라 별도 터미널에서 실행합니다. 일반 개발 환경으로 돌아갈 때는 Django를 종료하고 같은 터미널에서 `unset DJANGO_DB_NAME DJANGO_DEBUG DEMO_WEATHER DEMO_RAIN` 후 일반 서버를 다시 시작합니다. 두 환경의 로그인 상태가 섞이지 않도록 시연은 별도 브라우저 프로필에서 진행합니다.
 
 ## 화면에서 따라 하기

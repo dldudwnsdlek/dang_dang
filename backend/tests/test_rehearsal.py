@@ -55,11 +55,13 @@ def test_sample_community_stays_in_rehearsal_db(demo, api, settings, monkeypatch
     from community.management.commands import seed_community as sample
     from community.models import CoursePost, RecommendedCourse, Review
 
-    review = {1: (5, "(예시) 걷기 좋았어요.")}
-    course = (demo.name, "콩보리맘", ["콩이"], 9, "콩이랑 산책", "다녀왔개!", review)
+    review = {1: (5, "걷기 좋았어요.", 2, [("단비아빠", "저도 가 볼게요.")])}
+    course = (demo.name, "모카언니", ["모카"], 9, "모카랑 산책", "다녀왔어요", review)
     monkeypatch.setattr(sample, "COURSES", [course, ("없는 공원", *course[1:])])
-    picks = ("호두네", ["호두"], "함께한 곳", "", [demo.name, "구름 카페"])
-    monkeypatch.setattr(sample, "RECOMMENDED", [picks, (*picks[:4], ["없는 곳", demo.name])])
+    visit = ("호두네", ["호두"], 5, 4, "넓어서 좋았어요.", 1, [])
+    monkeypatch.setattr(sample, "VISITS", [(demo.name, *visit), ("없는 공원", *visit)])
+    picks = ("호두네", ["호두"], 3, "함께한 곳", "", [demo.name, "구름 카페"])
+    monkeypatch.setattr(sample, "RECOMMENDED", [picks, (*picks[:5], ["없는 곳", demo.name])])
     settings.DEMO_WEATHER = False
     with pytest.raises(CommandError):
         call_command("seed_community")
@@ -68,11 +70,16 @@ def test_sample_community_stays_in_rehearsal_db(demo, api, settings, monkeypatch
     for _ in range(2):
         call_command("seed_community")
     counts = [m.objects.count() for m in (CoursePost, RecommendedCourse, Review)]
-    assert counts == [1, 1, 1] and User.objects.count() == 3
+    assert counts == [1, 1, 2] and User.objects.count() == len(sample.PEOPLE)
+    # 최근에 쓴 글부터 보이고 댓글은 후기보다 나중에 달린다.
+    latest, first = api.get("/api/v1/reviews/").json()["results"]
+    assert (latest["rating"], first["like_count"], first["comment_count"]) == (4, 2, 1)
+    comment = Review.objects.get(pk=first["id"]).comments.get()
+    assert comment.review.created_at < comment.created_at < timezone.now()
     # 예시 회원으로는 로그인할 수 없다.
     assert not any(user.has_usable_password() for user in User.objects.all())
     card = api.get("/api/v1/community/courses/").json()["results"][0]
-    assert (card["title"], card["review_count"], card["rating"]) == ("콩이랑 산책", 1, 5.0)
+    assert (card["title"], card["review_count"], card["rating"]) == ("모카랑 산책", 1, 5.0)
 
 
 def test_demo_does_not_claim_existing_account(demo, jihyun, settings):
