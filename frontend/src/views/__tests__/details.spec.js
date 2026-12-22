@@ -104,28 +104,30 @@ async function visit(path) {
   await flushPromises()
 }
 
-it('장소 상세는 모르는 항목을 되풀이하지 않고 출처는 규정 원문에 한 번만 쓴다', async () => {
-  await visit('/places/7?date=2026-12-26&time=12:00')
-  const card = wrapper.get('main .card')
-  expect(card.get('h2').text()).toBe('12월 26일 토요일 12:00')
-  expect(card.find('.badge').exists()).toBe(false)
-  for (const { text } of reasons) expect(wrapper.text()).not.toContain(text)
-  expect(wrapper.get('.note small').text()).toContain('한국문화정보원 · 자료 작성 2022-11-30')
-  expect(wrapper.get('main').text().split('자료 작성 2022-11-30')).toHaveLength(2)
-  expect(wrapper.get('article.place h3').text()).toBe('테라스 카페')
-})
-
-it('장소 상세는 갈 수 없는 날에만 판정과 이유를 알린다', async () => {
-  const text = '토요일은 쉬는 날이에요.'
-  replies['/places/7/'] = {
-    ...park,
-    check: { status: 'no', badges: [], reasons: [{ code: 'CLOSED_DAY', text }] },
-  }
-  await visit('/places/7?date=2026-12-26&time=12:00')
-  const card = wrapper.get('main .card')
-  expect(card.get('.badge').text()).toBe('조건 불일치')
-  expect(card.get('.reason').text()).toBe(text)
-})
+it.each(['check', 'no'])(
+  '장소 상세는 판정이 %s여도 배지·이유·규정 원문·출처를 쓰지 않는다',
+  async (status) => {
+    const raw_policy = '리드줄 착용 시 동반 가능'
+    replies['/places/7/'] = {
+      ...park,
+      policy: { raw_policy },
+      check: { status, badges: [], reasons },
+    }
+    await visit('/places/7?date=2026-12-26&time=12:00')
+    const card = wrapper.get('main .card')
+    expect(card.get('h2').text()).toBe('12월 26일 토요일 12:00')
+    expect(wrapper.find('main .badge').exists()).toBe(false)
+    const text = wrapper.get('main').text()
+    for (const hidden of [
+      ...reasons.map((item) => item.text),
+      raw_policy,
+      '규정 원문',
+      '자료 작성',
+    ])
+      expect(text).not.toContain(hidden)
+    expect(wrapper.get('article.place h3').text()).toBe('테라스 카페')
+  },
+)
 
 it('장소 상세는 동반 구역을 한 번만 쓰고, 구역을 고르고 왔을 때만 요청한 구역을 함께 쓴다', async () => {
   await visit('/places/7?date=2026-12-26&time=12:00')
