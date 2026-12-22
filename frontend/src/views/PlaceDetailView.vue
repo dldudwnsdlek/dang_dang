@@ -8,9 +8,9 @@ import { useCourseStore } from '@/stores/course'
 import { areas, districts, kinds, regionForPlace, today } from '@/utils/trip'
 import { longDate } from '@/utils/date'
 import { messageOf } from '@/utils/errors'
+import { sourceParts } from '@/utils/place'
 import BackLink from '@/components/common/BackLink.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
-import PlaceInfo from '@/components/common/PlaceInfo.vue'
 import KakaoMap from '@/components/map/KakaoMap.vue'
 import PlaceCard from '@/components/PlaceCard.vue'
 import KindTile from '@/components/common/KindTile.vue'
@@ -91,7 +91,7 @@ onBeforeUnmount(course.cancel)
       <section class="card stack">
         <div class="actions between">
           <h2>{{ longDate(params.date) }} {{ params.time }}</h2>
-          <StatusBadge :status="place.check.status" :check="place.check" />
+          <StatusBadge v-if="place.check.status === 'no'" status="no" />
         </div>
         <p>
           <template v-if="params.area !== 'any'">요청 구역 {{ areas[params.area] }} · </template
@@ -101,7 +101,10 @@ onBeforeUnmount(course.cancel)
           영업시간 {{ place.open_hours_raw || '미확인' }} · 휴무
           {{ place.closed_days_raw || '미확인' }}
         </p>
-        <PlaceInfo :place="place" :check="place.check" :area="false" />
+        <!-- 갈 수 없는 날에만 이유를 알린다. 모르는 항목은 위에 ‘미확인’으로 이미 적혀 있다. -->
+        <p v-if="place.check.status === 'no'" class="reason">
+          {{ place.check.reasons.map((item) => item.text).join(' ') }}
+        </p>
         <div v-if="place.check.status === 'check'" class="stack">
           <div class="actions">
             <button class="outline" :disabled="copying" @click="copyInquiry">문의 문구 복사</button>
@@ -120,7 +123,9 @@ onBeforeUnmount(course.cancel)
       <section class="note stack">
         <h2>동반 규정 원문</h2>
         <p class="raw">{{ place.policy?.raw_policy || '등록된 규정 원문이 없어요.' }}</p>
-        <small>자료 작성 후 변경됐을 수 있어요. 방문 전에 장소에 확인해 주세요.</small>
+        <small
+          >{{ sourceParts(place).join(' · ') }} · 변경됐을 수 있으니 방문 전에 확인해 주세요.</small
+        >
       </section>
       <h2>준비물</h2>
       <div class="actions">

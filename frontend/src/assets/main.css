@@ -456,9 +456,6 @@ small.error {
 .brand img {
   width: 42px;
   height: 42px;
-  padding: 5px;
-  border-radius: var(--radius-md);
-  background: var(--select);
 }
 nav {
   display: flex;
@@ -872,12 +869,6 @@ button.pin {
   font-size: 13px;
   font-weight: 700;
   box-shadow: 0 2px 6px #00000038;
-}
-.pin.ok {
-  background: var(--ok);
-}
-.pin.check {
-  background: var(--check);
 }
 .pin.number {
   background: var(--brand);
@@ -3394,9 +3385,6 @@ button.place-filter {
 .skeleton .skeleton-title {
   width: 62%;
   height: 18px;
-}
-.skeleton .skeleton-reason {
-  width: 86%;
 }
 @keyframes pulse {
   to {

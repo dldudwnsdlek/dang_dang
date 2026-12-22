@@ -61,17 +61,12 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 
-it('장소 줄은 지도와 같은 번호를 쓰고 확인할 이유를 하나도 숨기지 않는다', async () => {
+it('장소 줄은 지도와 같은 번호와 이름·종류·지역만 보여 준다', async () => {
   const [first, second] = wrapper.findAll('.results article')
-  expect(first.get('.pin.check').text()).toBe('1')
-  expect(second.get('.pin.ok').text()).toBe('2')
-  // 방문 시각을 고르지 않은 검색이므로 문을 여는 시간인지 말하지 않는다.
-  expect(second.get('.reason').text()).toBe('야외')
-  expect(first.get('.badge').text()).toBe('확인 필요 · 시간·구역 미확인')
-  expect(first.text()).toContain('여행지 · 성동구')
-  expect(first.text()).toContain('수요일 영업시간을 확인해 주세요.')
-  expect(first.text()).toContain('자료가 2년 넘게 오래됐어요. 방문 전에 확인해 주세요.')
-  expect(first.text()).toContain('한국문화정보원 · 자료 작성 2022-11-30')
+  expect(first.get('.pin').text()).toBe('1')
+  expect(second.get('.pin').text()).toBe('2')
+  expect(first.text()).toBe('1느티공원 여행지 · 서울 성동구상세 보기')
+  expect(second.text()).toBe('2테라스 카페 카페 · 서울 성동구상세 보기')
   expect(wrapper.find('.results :is(.place-photo, .kind-tile.sm)').exists()).toBe(false)
   expect(first.get('a').text()).toBe('상세 보기')
   expect(first.get('a').attributes('href')).toContain('/places/7')
@@ -81,7 +76,7 @@ it('장소 줄은 지도와 같은 번호를 쓰고 확인할 이유를 하나�
   await flushPromises()
   expect(router.currentRoute.value.query.selected).toBe('7')
   expect(name.attributes('aria-pressed')).toBe('true')
-  expect(wrapper.get('.map-selection .badge').text()).toBe('확인 필요 · 시간·구역 미확인')
+  expect(wrapper.get('.map-selection').text()).toBe('느티공원상세 보기')
   expect(wrapper.get('.map-selection a').text()).toBe('상세 보기')
 })
 

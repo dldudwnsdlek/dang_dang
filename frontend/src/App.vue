@@ -46,7 +46,7 @@ async function logout() {
   <header class="top">
     <div class="wrap top-row">
       <RouterLink class="brand" to="/"
-        ><img width="42" height="42" src="/dog.svg" alt="" />댕댕트립</RouterLink
+        ><img width="42" height="42" src="/dog.png" alt="" />댕댕트립</RouterLink
       >
       <nav ref="menu" aria-label="주 메뉴">
         <RouterLink to="/">홈</RouterLink>
