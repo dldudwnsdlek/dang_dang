@@ -11,12 +11,15 @@ import { useDogsStore } from '@/stores/dogs'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import PlaceInfo from '@/components/common/PlaceInfo.vue'
 import PlacePhoto from '@/components/common/PlacePhoto.vue'
+import KindTile from '@/components/common/KindTile.vue'
 import TripFilterBar from '@/components/TripFilterBar.vue'
 import CourseSlot from '@/components/CourseSlot.vue'
 import KakaoMap from '@/components/map/KakaoMap.vue'
 import { messageOf } from '@/utils/errors'
 import { josa } from '@/utils/josa'
-import { kinds } from '@/utils/trip'
+import { longDate } from '@/utils/date'
+import { motionAllowed, playOnce, vUnfold } from '@/utils/motion'
+import { kinds, regionLabel } from '@/utils/trip'
 const trip = useTripStore(),
   course = useCourseStore(),
   auth = useAuthStore(),
@@ -33,7 +36,16 @@ const companions = computed(() => {
   if (names.length > 3) return `${names.slice(0, 3).join(', ')} 외 ${names.length - 3}마리`
   return names.join(', ')
 })
-const headline = computed(() => `오늘 ${josa(companions.value, '와')} 함께 어디로 떠나볼까요?`)
+const words = computed(() => [
+  '오늘',
+  josa(companions.value, '와'),
+  '함께',
+  '어디로',
+  '떠나볼까요?',
+])
+const headline = computed(() => words.value.join(' '))
+// 제목은 새로고침한 뒤 한 번만 떠오른다. 이름이 늦게 와도 그 낱말만 제자리에서 바뀐다.
+const rising = ref(playOnce('home-title'))
 const demo = ref(null),
   practice = ref(null),
   picked = ref(null)
@@ -141,10 +153,16 @@ watch(
 // 처음 홈에는 지도를 두지 않는다. 추천을 받은 뒤에만 아래에 일정과 지도를 펼친다.
 const shown = ref(false),
   selected = ref(),
-  resultHeading = ref(null)
+  hovered = ref(),
+  resultHeading = ref(null),
+  heroForm = ref(null)
 const slotKinds = [kinds.attraction, kinds.restaurant, kinds.cafe]
 const plan = computed(() => (shown.value ? course.draft?.result : null))
 const planDate = computed(() => course.draft?.params.visit_date)
+// 기다리는 동안에는 보낸 조건을, 도착하면 서버가 알아들은 지역까지 반영한 조건을 쓴다.
+const asked = computed(() =>
+  plan.value ? { ...plan.value, visit_date: planDate.value } : trip.form,
+)
 const resultVisible = computed(() => !!plan.value || course.waitingTimes.length > 0)
 const resultMarkers = computed(
   () => plan.value?.items.map((i) => ({ ...i.place, order: i.order, leg_m: i.leg_m })) ?? [],
@@ -153,13 +171,26 @@ function select(placeId) {
   selected.value = placeId
   document.getElementById('slot-' + placeId)?.scrollIntoView?.({ block: 'nearest' })
 }
+const bringUp = (element, block) =>
+  element?.scrollIntoView?.({ block, behavior: motionAllowed() ? 'smooth' : 'auto' })
+// 기다리는 칸이 뜨면 그 자리로 내려가 일정이 놓이는 장면을 처음부터 보여 준다.
+watch(
+  () => course.waitingTimes.length > 0,
+  (waiting) => waiting && bringUp(resultHeading.value, 'start'),
+  { flush: 'post' },
+)
 async function generate(place = picked.value) {
   if (course.busy || course.saving) return
-  if (!(await course.recommend(trip.form, place, { showSlots: true }))) return
-  selected.value = undefined
-  shown.value = true
+  const made = await course.recommend(trip.form, place, { showSlots: true })
+  if (made) {
+    selected.value = hovered.value = undefined
+    shown.value = true
+  }
   await nextTick()
-  resultHeading.value?.focus()
+  if (made) {
+    resultHeading.value?.focus({ preventScroll: true })
+    bringUp(resultHeading.value, 'start')
+  } else if (course.error) bringUp(heroForm.value?.querySelector('[role=alert]'), 'center')
 }
 onBeforeUnmount(() => {
   course.cancel()
@@ -169,9 +200,22 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <section class="home-hero">
-    <h1 class="home-title" :style="{ '--chars': headline.length }">{{ headline }}</h1>
+    <h1 class="home-title" :style="{ '--chars': headline.length }">
+      <template v-if="rising">
+        <template v-for="(word, i) in words" :key="i"
+          ><span class="word"
+            ><span
+              :style="{ '--i': i }"
+              @animationend="i === words.length - 1 && (rising = false)"
+              >{{ word }}</span
+            ></span
+          >{{ ' ' }}</template
+        >
+      </template>
+      <template v-else>{{ headline }}</template>
+    </h1>
     <p class="sub">수도권에서 방문 시간과 동반 구역에 맞는 일정을 찾아보세요.</p>
-    <div class="hero-form">
+    <div ref="heroForm" class="hero-form">
       <div :class="{ 'demo-tools': demo || practice }">
         <div v-if="demo || practice" class="actions between">
           <strong>시연용 예보</strong>
@@ -211,8 +255,9 @@ onBeforeUnmount(() => {
     <div class="actions between home-result-head">
       <div>
         <h2 id="home-result-title" ref="resultHeading" tabindex="-1">추천 일정</h2>
-        <p v-if="plan" class="fine">
-          {{ planDate }} · {{ plan.region }} · 반경 {{ plan.radius_km }}km
+        <p class="fine">
+          {{ longDate(asked.visit_date) }} · {{ regionLabel(asked.region) }} · 반경
+          {{ asked.radius_km }}km
         </p>
       </div>
       <RouterLink v-if="plan" class="primary" to="/courses/new">자세히 보고 저장하기</RouterLink>
@@ -226,41 +271,54 @@ onBeforeUnmount(() => {
         }"
         :aria-busy="course.busy"
       >
-        <ol
-          v-if="!plan"
-          class="recommendation-slots stacked"
-          aria-label="예정 시각과 장소 종류"
-          aria-busy="true"
-        >
-          <li v-for="(time, index) in course.waitingTimes" :key="time">
-            <time>{{ time }}</time> {{ slotKinds[index] }}
-            <span class="place-name"><span></span></span>
-          </li>
-        </ol>
+        <template v-if="!plan">
+          <ol
+            class="recommendation-slots stacked"
+            aria-label="예정 시각과 장소 종류"
+            aria-busy="true"
+          >
+            <li v-for="(time, index) in course.waitingTimes" :key="time">
+              <time>{{ time }}</time> {{ slotKinds[index] }}
+              <span class="place-name"><span></span></span>
+            </li>
+          </ol>
+          <p class="plan-wait">조건을 확인하고 있어요.</p>
+        </template>
+        <!-- 일정은 기다리던 칸과 같은 자리에 놓는다. 이유와 예보는 아래에 이어 아무것도 밀지 않는다. -->
         <template v-else>
-          <div class="note">
+          <ol class="route" :class="{ fresh: course.newPreview }">
+            <CourseSlot
+              v-for="i in plan.items"
+              :key="i.order"
+              :item="i"
+              :day="planDate"
+              :selected="selected === i.place.id"
+              @select="select(i.place.id)"
+              @hover="hovered = $event"
+            />
+          </ol>
+          <p v-for="n in plan.notices" :key="n.code" class="warn">{{ n.text }}</p>
+          <p class="plan-reason">
             <strong>{{ plan.source === 'llm' ? 'AI 추천' : '조건별 점수순 추천' }}</strong>
             {{ plan.reason }}
-          </div>
+          </p>
           <WeatherStrip
             :times="plan.items.map((i) => i.time)"
             :labels="plan.items.map((i) => kinds[i.place.kind])"
             :place="plan.base_place.name"
             :weather="plan.weather"
           />
-          <p v-for="n in plan.notices" :key="n.code" class="warn">{{ n.text }}</p>
-          <CourseSlot
-            v-for="i in plan.items"
-            :key="i.order"
-            :item="i"
-            :day="planDate"
-            :selected="selected === i.place.id"
-            @select="select(i.place.id)"
-          />
         </template>
       </div>
       <aside class="stack">
-        <KakaoMap :markers="resultMarkers" :selected="selected" course @select="select" />
+        <KakaoMap
+          :markers="resultMarkers"
+          :selected="selected"
+          :hovered="hovered"
+          :fresh="!!course.newPreview"
+          course
+          @select="select"
+        />
       </aside>
     </div>
   </section>
@@ -274,36 +332,54 @@ onBeforeUnmount(() => {
     :weather="weather"
   />
   <RouterLink v-if="course.draft && !resultVisible" class="link" to="/courses/new"
-    >이전 초안 보기 →</RouterLink
+    >이전 초안 보기</RouterLink
   >
-  <section class="section">
-    <div class="actions between">
+  <section class="section picks">
+    <div>
       <h2>이번 주 추천 여행지</h2>
-      <RouterLink class="link" to="/places">장소 더 보기 →</RouterLink>
+      <p class="sub">고르면 그곳에서 출발하는 하루 일정을 추천해요.</p>
+      <RouterLink class="link" to="/places">장소 더 보기</RouterLink>
     </div>
-    <p role="alert" class="error" v-if="error">{{ error }}</p>
-    <p class="note" v-else-if="!loading && !markers.length">
-      조건에 맞는 여행지가 없어요. 지역을 넓히거나 방문 시각을 조정해 보세요.
-      <span v-if="!trip.form.include_unverified"
-        >‘오래된 자료도 포함’을 켜면 방문 전 확인이 필요한 여행지도 찾을 수 있어요.</span
-      >
-    </p>
-    <div class="suggestions" :aria-busy="loading">
-      <button
-        v-for="(p, i) in markers"
-        :key="p.id"
-        class="suggestion card"
-        :disabled="loading || course.busy"
-        @click="generate(p)"
-      >
-        <PlacePhoto :place="p" />
-        <div class="actions between">
-          <span class="place-label">{{ i + 1 }} · {{ p.sigungu }} {{ p.tags?.[0] }}</span
-          ><StatusBadge :status="p.check?.status ?? 'check'" />
-        </div>
-        <h3>{{ p.name }}</h3>
-        <PlaceInfo :place="p" :check="p.check" />
-      </button>
+    <div>
+      <p role="alert" class="error" v-if="error">{{ error }}</p>
+      <p class="note" v-else-if="!loading && !markers.length">
+        조건에 맞는 여행지가 없어요. 지역을 넓히거나 방문 시각을 조정해 보세요.
+        <span v-if="!trip.form.include_unverified"
+          >‘오래된 자료도 포함’을 켜면 방문 전 확인이 필요한 여행지도 찾을 수 있어요.</span
+        >
+      </p>
+      <ol :aria-busy="loading">
+        <li v-for="(p, i) in markers" :key="p.id" v-unfold class="pick">
+          <span class="pick-order" aria-hidden="true">{{ i + 1 }}</span>
+          <div>
+            <div class="place-title">
+              <h3>
+                <button
+                  type="button"
+                  :aria-disabled="loading || course.busy"
+                  @click="!loading && generate(p)"
+                >
+                  {{ p.name }}
+                </button>
+              </h3>
+              <StatusBadge :status="p.check?.status ?? 'check'" :check="p.check" />
+            </div>
+            <PlaceInfo :place="p" :check="p.check">
+              <template #lead>
+                <KindTile :kind="p.kind" size="icon" />
+                {{ [p.sigungu, p.tags?.[0]].filter(Boolean).join(' · ') }} ·
+              </template>
+            </PlaceInfo>
+          </div>
+          <PlacePhoto
+            :place="p"
+            size="sm"
+            :fallback="false"
+            tilt
+            @click="!loading && generate(p)"
+          />
+        </li>
+      </ol>
     </div>
   </section>
   <RecentReviews class="section" />

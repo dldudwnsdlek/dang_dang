@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="댕댕트립 새 디자인 시안. 기존 frontend 파일과 별개인 화면 구성안이에요.">
+  <meta name="theme-color" content="#ffffff">
+  <title>댕댕트립 새 디자인 시안</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/wanteddev/wanted-sans@v1.0.3/packages/wanted-sans/fonts/webfonts/variable/split/WantedSansVariable.min.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">본문으로 건너뛰기</a>
+
+  <header class="site-header">
+    <div class="wrap site-header__row">
+      <a class="brand" href="#/" aria-label="댕댕트립 홈"><span id="brand-logo"></span>댕댕트립</a>
+      <nav class="nav" aria-label="주요 메뉴">
+        <a href="#/" data-nav="home">홈</a>
+        <a href="#/places" data-nav="places">장소 찾기</a>
+        <a href="#/courses/new" data-nav="courses">댕댕 코스</a>
+        <a href="#/reviews" data-nav="reviews">방문 후기</a>
+        <a href="#/my/courses" data-nav="my">내 코스</a>
+      </nav>
+      <div class="account" id="account"></div>
+    </div>
+  </header>
+
+  <main id="main" class="page wrap" tabindex="-1"></main>
+
+  <footer class="site-footer">
+    <div class="wrap site-footer__row">
+      <p><strong>장소 자료</strong> 한국문화정보원, 한국관광공사, 식품안전나라, 서울시<br><strong>장소 사진</strong> 한국관광공사, 공공누리 제1·3유형</p>
+      <p>동반 규정은 자료 작성일 기준이에요. 방문 전에 장소에 한 번 더 확인해 주세요.</p>
+    </div>
+  </footer>
+
+  <div class="toast" id="toast" role="status" aria-live="polite">
+    <span id="toast-text"></span>
+    <button type="button" id="toast-close" aria-label="알림 닫기" hidden></button>
+  </div>
+  <div class="sr-only" id="live" role="status" aria-live="polite"></div>
+
+  <!-- 시안을 둘러보기 위한 목차. 제품 화면에는 들어가지 않는다. -->
+  <aside class="proto" aria-label="시안 목차">
+    <button type="button" class="proto__toggle" id="proto-toggle" aria-expanded="false" aria-controls="proto-panel">시안 목차</button>
+    <div class="proto__panel" id="proto-panel" hidden>
+      <p class="proto__title">댕댕트립 새 디자인 시안</p>
+      <p>기존 파일과 따로 만든 화면 구성안이에요. 장소 이름·규정·좌표는 12월 21일 개발 DB에서 옮겼고, 후기·댓글·내 코스와 26일 외 예보는 예시예요. 추천 코스는 지역을 바꿔도 도봉구 예시 한 가지로 보여 줘요. 지도는 카카오맵 대신 그린 그림이에요.</p>
+      <label class="proto__login"><input type="checkbox" id="proto-login"> 로그인한 상태로 보기 (콩이네)</label>
+      <p class="proto__section">화면 바로가기</p>
+      <nav class="proto__list" aria-label="시안 화면 바로가기">
+        <a href="#/"><span>S01</span>홈</a>
+        <a href="#/places"><span>S03</span>장소 찾기</a>
+        <a href="#/places/213"><span>S04</span>장소 상세, 사진 없는 곳</a>
+        <a href="#/places/261"><span>S04</span>장소 상세, 사진 있는 곳</a>
+        <a href="#/courses/new?fresh=1"><span>S05</span>댕댕 코스, 조건 입력</a>
+        <a href="#/courses/new?draft=1"><span>S05</span>댕댕 코스, 저장 전 미리 보기</a>
+        <a class="is-key" href="#/courses/12" data-login><span>S05</span>저장한 코스, 비 예보 장면</a>
+        <a href="#/reviews"><span>S06</span>방문 후기</a>
+        <a href="#/reviews/2"><span>S06</span>후기 상세</a>
+        <a href="#/reviews/new?course=11&amp;place=938&amp;date=2026-12-20" data-login><span>S06</span>지난 코스에서 후기 쓰기</a>
+        <a href="#/my/courses?status=upcoming" data-login><span>S07</span>내 코스</a>
+        <a href="#/dogs" data-login><span>S02</span>내 강아지</a>
+        <a href="#/login"><span>S08</span>로그인</a>
+        <a href="#/signup"><span>S08</span>회원가입</a>
+        <a href="#/shared/k3p9x"><span>F29</span>공유받은 코스</a>
+        <a href="#/nope"><span>404</span>없는 화면</a>
+      </nav>
+      <p class="proto__section">핵심 장면 따라 하기</p>
+      <ol class="proto__steps">
+        <li>‘저장한 코스, 비 예보 장면’을 열어요.</li>
+        <li>예보 칸의 ‘시연용: 오후 비 예보로 바꾸기’를 누르면 14시 칸만 바뀌어요.</li>
+        <li>‘AI 요청문 채우기’를 누르고 ‘한 곳 바꾸기’를 누르면 카페만 실내 카페로 바뀌어요.</li>
+        <li>‘되돌리기’를 누르면 원래 카페를 다시 확인하고 돌려놓아요.</li>
+      </ol>
+      <p style="margin-top:10px">로그인 화면에서 비밀번호를 8자보다 짧게 넣으면 로그인 실패 표시를 볼 수 있어요.</p>
+      <button type="button" class="proto__reset" id="proto-reset">처음 상태로 되돌리기</button>
+    </div>
+  </aside>
+
+  <script src="data.js"></script>
+  <script src="map.js"></script>
+  <script src="core.js"></script>
+  <script src="screen-course.js"></script>
+  <script src="screen-places.js"></script>
+  <script src="screen-reviews.js"></script>
+  <script src="screen-account.js"></script>
+</body>
+</html>

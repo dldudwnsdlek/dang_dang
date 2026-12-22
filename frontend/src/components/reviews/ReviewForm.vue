@@ -90,7 +90,7 @@ async function submit() {
     <div class="actions between">
       <h2>{{ edit ? '후기 수정' : '후기 쓰기' }}</h2>
       <RouterLink v-if="!edit" class="link" to="/my/courses?status=past"
-        >지난 코스에서 고르기 →</RouterLink
+        >지난 코스에서 고르기</RouterLink
       >
     </div>
     <p role="status" :class="loading ? 'fine' : 'sr-only'">
@@ -129,7 +129,7 @@ async function submit() {
           </label>
         </div>
         <RouterLink v-else class="link" :to="{ path: '/dogs/new', query: { next: route.fullPath } }"
-          >먼저 내 강아지를 등록해 주세요 →</RouterLink
+          >먼저 내 강아지를 등록해 주세요</RouterLink
         >
       </fieldset>
       <div class="actions between">

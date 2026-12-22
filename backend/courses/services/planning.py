@@ -19,6 +19,7 @@ from weather.service import at_hour, for_course, weather_for
 
 from . import scoring
 from .builder import SLOTS, Candidate, build_course_by_rule
+from .reason import course_reason
 
 
 def coord(place):
@@ -253,13 +254,13 @@ def recommend(data, workflow=None):
                 f"반경 {data['radius_km']}km 안에 {zone} 동반이 확인되고 방문 조건에 맞는 카페가 없어요. 이용 구역이나 반경을 조정해 보세요."
             )
     result = {k: v for k, v in data.items() if k != "weather"}
-    reason = "방문 시각과 동반 조건을 확인하고 선호 활동, 거리, 자료의 최신성을 반영했어요."
     if workflow:
         try:
-            plan["items"], reason = choose_plan(workflow, data, base, candidates)
+            plan["items"] = choose_plan(workflow, data, base, candidates)
             plan["source"] = "llm"
         except (AiFailed, ApiError):
             pass
+    reason = course_reason(plan["items"], weather)
     return {**result, **finish(plan["items"], weather), **plan, "reason": reason}
 
 

@@ -39,12 +39,17 @@ function loadSdk() {
 </script>
 <script setup>
 import { distance } from '@/utils/trip'
+import { STEP, duration, motionAllowed } from '@/utils/motion'
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 const props = defineProps({
   markers: { type: Array, default: () => [] },
   selected: Number,
+  // 목록에서 커서나 포커스가 있는 장소
+  hovered: Number,
   course: Boolean,
   home: Boolean,
+  // 방금 받은 추천은 번호와 연결선을 순서대로 그린다.
+  fresh: Boolean,
 })
 const emit = defineEmits(['select'])
 const box = ref(null),
@@ -63,7 +68,10 @@ const legs = computed(() =>
       })
     : [],
 )
+// 지도는 추천이 처음 도착해 화면에 놓일 때만 원형으로 연다.
+const opening = props.fresh
 let map, maps, ro
+let drawn = false
 const pins = new Map()
 const segments = new Map()
 // 최대 세 곳의 좌표와 연결선은 유지하고, 가까운 번호만 양옆으로 펼친다.
@@ -96,31 +104,48 @@ function clear() {
   pins.clear()
   segments.clear()
 }
+// 앞 장소에서 다음 장소로 선을 늘린다. 끝나면 실제 좌표를 그대로 쓴다.
+function extend(line, from, to, order) {
+  if (!line.setPath || !motionAllowed()) return
+  const total = duration('--dur-3') || 400
+  const start = performance.now() + order * STEP + STEP / 2
+  line.setPath([from.point, from.point])
+  requestAnimationFrame(function step(now) {
+    if (!line.getMap()) return
+    const left = 1 - Math.min(1, Math.max(0, (now - start) / total))
+    const at = (axis) => to[axis] + (from[axis] - to[axis]) * left ** 3
+    line.setPath([from.point, left ? new maps.LatLng(at('lat'), at('lng')) : to.point])
+    if (left) requestAnimationFrame(step)
+  })
+}
 function syncSegments(points) {
   const paths = new Map()
   for (let i = 1; i < points.length; i++) {
     const a = valid.value[i - 1],
       b = valid.value[i]
     const key = [a.id, a.lat, a.lng, b.id, b.lat, b.lng].join('/')
-    paths.set(key, [points[i - 1], points[i]])
+    paths.set(key, {
+      from: { lat: a.lat, lng: a.lng, point: points[i - 1] },
+      to: { lat: b.lat, lng: b.lng, point: points[i] },
+      order: props.fresh ? i - 1 : 0,
+    })
   }
   for (const [key, line] of segments) {
     if (paths.has(key)) continue
     line.setMap(null)
     segments.delete(key)
   }
-  for (const [key, path] of paths) {
+  for (const [key, { from, to, order }] of paths) {
     if (segments.has(key)) continue
-    segments.set(
-      key,
-      new maps.Polyline({
-        map,
-        path,
-        strokeColor: getComputedStyle(box.value).getPropertyValue('--accent').trim(),
-        strokeStyle: 'shortdash',
-        strokeWeight: 4,
-      }),
-    )
+    const line = new maps.Polyline({
+      map,
+      path: [from.point, to.point],
+      strokeColor: getComputedStyle(box.value).getPropertyValue('--accent').trim(),
+      strokeStyle: 'shortdash',
+      strokeWeight: 4,
+    })
+    segments.set(key, line)
+    if (props.fresh || drawn) extend(line, from, to, order)
   }
 }
 function draw(resize = false) {
@@ -152,6 +177,11 @@ function draw(resize = false) {
       'pin ' +
       (props.course ? 'number' : p.check?.status || '') +
       (p.id === props.selected ? ' selected' : '')
+    if (props.course && (props.fresh || drawn)) {
+      button.classList.add('pop')
+      button.style.setProperty('--i', props.fresh ? index : 0)
+    }
+    if (p.id === props.hovered) button.classList.add('lift')
     button.textContent = p.order ?? index + 1
     button.title = p.name
     button.setAttribute('aria-pressed', String(p.id === props.selected))
@@ -167,6 +197,7 @@ function draw(resize = false) {
     return point
   })
   if (props.course) syncSegments(points)
+  drawn = points.length > 0
   const pad = props.course ? 64 : 48
   if (fit && points.length > 1) map.setBounds(bounds, 48, pad, 48, pad)
   else if (fit && points.length) map.setCenter(points[0])
@@ -211,6 +242,16 @@ watch(
     }
   },
 )
+watch(
+  () => props.hovered,
+  (id) => {
+    for (const [key, { button, overlay }] of pins) {
+      const lifted = key === id
+      button.classList.toggle('lift', lifted)
+      overlay.setZIndex(lifted ? 6 : key === props.selected ? 5 : 2)
+    }
+  },
+)
 onBeforeUnmount(() => {
   ro?.disconnect()
   if (map && props.course) maps.event.removeListener(map, 'idle', layoutCoursePins)
@@ -218,7 +259,7 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <div class="map" :class="{ scenic: home }">
+  <div class="map" :class="{ scenic: home, opening }">
     <div class="map-surface">
       <div ref="box" :aria-hidden="failed" class="map-canvas" aria-label="카카오 지도"></div>
       <p :class="loadingMap ? 'map-label' : 'sr-only'" role="status">

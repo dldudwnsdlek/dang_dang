@@ -22,6 +22,7 @@ class Place(models.Model):
     source_ids = models.JSONField(default=dict, blank=True)  # 출처별 원본 ID 목록
     source_written_at = models.DateField(null=True, blank=True)  # 자료 작성일
     is_active = models.BooleanField(default=True)
+    photo_urls = models.JSONField(default=list, blank=True)  # 사용 허가를 받은 팀 수집 사진
 
     def __str__(self):
         return self.name

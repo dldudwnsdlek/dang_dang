@@ -6,11 +6,13 @@ import { placesApi } from '@/api/places'
 import { useTripStore } from '@/stores/trip'
 import { useCourseStore } from '@/stores/course'
 import { areas, districts, kinds, regionForPlace, today } from '@/utils/trip'
+import { longDate } from '@/utils/date'
 import { messageOf } from '@/utils/errors'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import PlaceInfo from '@/components/common/PlaceInfo.vue'
 import KakaoMap from '@/components/map/KakaoMap.vue'
 import PlaceCard from '@/components/PlaceCard.vue'
+import KindTile from '@/components/common/KindTile.vue'
 import PlacePhoto from '@/components/common/PlacePhoto.vue'
 const route = useRoute(),
   router = useRouter(),
@@ -73,31 +75,35 @@ const openForm = ref(false)
 onBeforeUnmount(course.cancel)
 </script>
 <template>
-  <RouterLink class="link" :to="{ path: '/places', query: route.query }">← 장소 목록</RouterLink>
+  <RouterLink class="link back" :to="{ path: '/places', query: route.query }"
+    >← 장소 목록</RouterLink
+  >
   <p v-if="error" class="error" role="alert">{{ error }}</p>
   <div class="columns" v-if="place">
     <div class="stack">
-      <PlacePhoto :place="place" size="banner" />
+      <PlacePhoto :place="place" size="banner" :fallback="false" tilt />
       <div class="heading">
         <span class="place-label"
-          >{{ kinds[place.kind] }} · {{ place.sido }} {{ place.sigungu }}</span
+          ><KindTile :kind="place.kind" size="icon" /> {{ kinds[place.kind] }} · {{ place.sido }}
+          {{ place.sigungu }}</span
         >
         <h1>{{ place.name }}</h1>
         <p class="sub">{{ place.road_address || '도로명주소 미등록' }}</p>
       </div>
       <section class="card stack">
         <div class="actions between">
-          <h2>{{ params.date }} · {{ params.time }}</h2>
-          <StatusBadge :status="place.check.status" />
+          <h2>{{ longDate(params.date) }} {{ params.time }}</h2>
+          <StatusBadge :status="place.check.status" :check="place.check" />
         </div>
         <p>
-          요청 구역 {{ areas[params.area] }} · 자료상 동반 구역 {{ areas[place.area] || '미확인' }}
+          <template v-if="params.area !== 'any'">요청 구역 {{ areas[params.area] }} · </template
+          >자료상 동반 구역 {{ areas[place.area] || '미확인' }}
         </p>
         <p>
           영업시간 {{ place.open_hours_raw || '미확인' }} · 휴무
           {{ place.closed_days_raw || '미확인' }}
         </p>
-        <PlaceInfo :place="place" :check="place.check" />
+        <PlaceInfo :place="place" :check="place.check" :area="false" />
         <div v-if="place.check.status === 'check'" class="stack">
           <div class="actions">
             <button class="outline" :disabled="copying" @click="copyInquiry">문의 문구 복사</button>
@@ -112,7 +118,6 @@ onBeforeUnmount(course.cancel)
             @focus="$event.target.select()"
           ></textarea>
         </div>
-        <p class="warn" v-for="r in place.check.reasons.slice(1)" :key="r.code">{{ r.text }}</p>
       </section>
       <section class="note stack">
         <h2>동반 규정 원문</h2>
@@ -131,14 +136,15 @@ onBeforeUnmount(course.cancel)
       <p class="fine" v-if="!nearby.length">
         {{ nearError || '같은 시간과 구역 조건에 맞는 다른 종류의 장소가 없어요.' }}
       </p>
-      <PlaceCard
-        v-for="(p, i) in nearby"
-        :key="p.id"
-        :index="i + 1"
-        :place="p"
-        :to="{ path: '/places/' + p.id, query: route.query }"
-        @select="router.push({ path: '/places/' + p.id, query: route.query })"
-      />
+      <div v-else>
+        <PlaceCard
+          v-for="p in nearby"
+          :key="p.id"
+          :place="p"
+          :to="{ path: '/places/' + p.id, query: route.query }"
+          @select="router.push({ path: '/places/' + p.id, query: route.query })"
+        />
+      </div>
     </div>
     <aside class="stack">
       <KakaoMap :markers="[place]" :selected="place.id" />

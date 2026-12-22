@@ -37,6 +37,7 @@ class PlaceSerializer(serializers.ModelSerializer):
             "source",
             "source_written_at",
             "tags",
+            "photo_urls",
             "area",
             "area_note",
             "verified_at",

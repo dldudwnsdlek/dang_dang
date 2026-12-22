@@ -1,11 +1,12 @@
 <script setup>
 import { areas } from '@/utils/trip'
+import { longDate } from '@/utils/date'
 import PlacePhoto from '@/components/common/PlacePhoto.vue'
 defineProps({ review: { type: Object, required: true }, full: Boolean })
 </script>
 <template>
   <article class="card review-card" :class="{ full }">
-    <PlacePhoto :place="review.place" :size="full ? 'md' : 'sm'" />
+    <PlacePhoto :place="review.place" :size="full ? 'md' : 'sm'" :fallback="false" />
     <div class="review-main">
       <div class="actions between nowrap">
         <h3>
@@ -21,7 +22,7 @@ defineProps({ review: { type: Object, required: true }, full: Boolean })
           {{ review.rating }}</strong
         >
       </div>
-      <p class="fine">{{ review.visit_date }} 방문 · {{ review.author.nickname }}</p>
+      <p class="fine">{{ longDate(review.visit_date) }} 방문 · {{ review.author.nickname }}</p>
       <p class="review-body">{{ review.content }}</p>
       <div class="actions review-meta">
         <span class="tag">{{ areas[review.area_used] }}</span>

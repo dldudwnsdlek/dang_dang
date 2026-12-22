@@ -1,7 +1,14 @@
 import { mount } from '@vue/test-utils'
-import { expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { h } from 'vue'
 import { initialTripDate } from '@/utils/trip'
 import WeatherStrip from '@/components/WeatherStrip.vue'
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-12-20T01:00:00Z'))
+})
+afterEach(() => vi.useRealTimers())
 
 it('갱신 중 예보를 유지하고 날씨 글자가 바뀐 시각의 기호만 교체한다', async () => {
   const times = ['10:00', '12:00', '14:00']
@@ -59,7 +66,8 @@ it('발표 시각이 다른 예보와 자료가 없는 시각을 구분한다', 
     },
   })
   const slots = wrapper.findAll('.hours > div')
-  expect(slots[0].text()).toContain('2026-12-19 11:00 발표')
+  expect(wrapper.get('.forecast-head').text()).toContain('기상청 12월 19일 토요일 17:00 발표')
+  expect(slots[0].text()).toContain('12월 19일 토요일 11:00 발표')
   expect(slots[1].text()).toContain('예보 없음')
   expect(slots[2].text()).not.toContain('11:00')
 })
@@ -82,17 +90,16 @@ it('실내를 우선할 시각과 이유를 위에 요약하고 그 칸에만 �
       },
     },
   })
-  const summary = wrapper.get('.forecast-summary')
-  expect(summary.classes()).toContain('alert')
-  expect(summary.text()).toContain('기온 3~7℃ · 강수확률 최고 80%')
-  expect(summary.text()).toContain('14:00 비 예보예요. 이 시각에는 실내 동반 장소를 우선해요.')
+  expect(wrapper.get('.forecast-summary').text()).toBe(
+    '14:00 비 예보예요. 이 시각에는 실내 동반 장소를 우선해요.',
+  )
   const tiles = wrapper.findAll('.hours > div')
   expect(tiles.map((tile) => tile.find('.hour-flag').exists())).toEqual([false, false, true])
   expect(tiles[2].text()).toContain('카페')
-  expect(tiles[2].get('.pop-bar span').attributes('style')).toContain('width: 80%')
+  expect(tiles.map((tile) => tile.get('.pop').text())).toEqual(['강수 20%', '강수 30%', '강수 80%'])
 })
 
-it('실내를 우선할 시각이 없으면 맑은 날 안내만 보여 준다', () => {
+it('실내를 우선할 시각이 없으면 시각별 예보만 보여 준다', () => {
   const times = ['10:00', '12:00']
   const wrapper = mount(WeatherStrip, {
     props: {
@@ -103,7 +110,26 @@ it('실내를 우선할 시각이 없으면 맑은 날 안내만 보여 준다',
       },
     },
   })
-  expect(wrapper.get('.forecast-summary').classes()).not.toContain('alert')
-  expect(wrapper.get('.forecast-summary').text()).toContain('기온 8℃')
+  expect(wrapper.find('.forecast-summary').exists()).toBe(false)
   expect(wrapper.find('.hour-flag').exists()).toBe(false)
+  expect(wrapper.findAll('.hours > div').map((el) => el.text())).toEqual([
+    '10:00맑음 8℃강수 10%',
+    '12:00맑음 8℃강수 10%',
+  ])
+})
+
+it('일정 화면은 알림 문장 자리에 버튼을 함께 두고 실내를 우선할 때만 덧붙일 말을 쓴다', async () => {
+  const hour = { time: '14:00', tmp: 3, pop: 80, sky: 4, pty: 1 }
+  const wrapper = mount(WeatherStrip, {
+    props: { times: ['14:00'], weather: { available: true, hours: [hour] } },
+    slots: {
+      actions: ({ alert }) => h('button', alert || '예보 없음'),
+      note: () => '일정은 유지돼요.',
+    },
+  })
+  expect(wrapper.get('button').text()).toContain('14:00 비 예보예요.')
+  expect(wrapper.text()).toContain('일정은 유지돼요.')
+  await wrapper.setProps({ weather: { available: true, hours: [{ ...hour, pop: 0, pty: 0 }] } })
+  expect(wrapper.get('button').text()).toBe('예보 없음')
+  expect(wrapper.text()).not.toContain('일정은 유지돼요.')
 })

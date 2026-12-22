@@ -344,7 +344,7 @@ it.each(['/courses/new'])(
     await vi.waitFor(() => expect(wrapper.findAll('.slot')).toHaveLength(2))
     expect(wrapper.find('.recommendation-slots').exists()).toBe(false)
     expect(wrapper.findAll('.recommendation-reveal .slot')).toHaveLength(2)
-    expect(document.activeElement === wrapper.get('details.card summary').element).toBe(true)
+    expect(document.activeElement === wrapper.get('.plan-bar summary').element).toBe(true)
     expect(wrapper.findAll('.slot .pin').map((node) => node.text())).toEqual(['1', '3'])
     expect(wrapper.text()).toContain('조건에 맞는 식당이 없어요.')
     await router.push('/')
@@ -353,6 +353,20 @@ it.each(['/courses/new'])(
     expect(wrapper.find('.recommendation-reveal').exists()).toBe(false)
   },
 )
+
+it('요청 양식은 적을 내용을 묻고 구역을 고르지 않아도 되는 것으로 보여 준다', async () => {
+  await visit('/courses/new')
+  expect(wrapper.get('.ask-label').text()).toBe('가고 싶은 나들이를 적어 주세요')
+  expect(wrapper.findAll('.trip fieldset label').map((el) => el.text())).toEqual([
+    '산책',
+    '자연',
+    '문화',
+    '상관없음',
+    '실내',
+    '야외',
+  ])
+  expect(wrapper.get('.cta').text()).toBe('AI 일정 추천받기')
+})
 
 it('홈의 느린 추천은 아래 결과 영역에 대기 칸을 그린 뒤 같은 화면에 일정과 지도를 펼친다', async () => {
   const { reply, status } = await startRecommendation('/')
@@ -460,6 +474,40 @@ it('요청 중 홈을 떠나면 늦은 결과와 대기 타이머가 새 코스�
   expect(wrapper.find('.slot, .recommendation-slots').exists()).toBe(false)
 })
 
+it('댕댕 코스는 조건과 날짜를 한 줄로 줄이고 추천 이유와 일정을 이어서 보여 준다', async () => {
+  const { reply } = await startRecommendation('/courses/new')
+  await wrapper.get('input[type=radio]').setValue(true)
+  const visit_date = wrapper.get('input[type=radio]').element.value
+  reply.resolve({
+    status: 200,
+    data: {
+      ...draft,
+      region: '수도권',
+      radius_km: 1,
+      visit_date,
+      source: 'llm',
+      reason: '식당은 느티공원에서 직선 320m 안에 있어요.',
+      weather: { available: true, source: '기상청', base: `${visit_date} 08:00`, hours: [] },
+    },
+  })
+  await flushPromises()
+  const { longDate } = await import('@/utils/date')
+  const bar = wrapper.get('details.plan-bar')
+  expect(bar.element.open).toBe(false)
+  expect(bar.get('summary').text()).toMatch(/수도권 전체 · 반경 1km.*미리 보기.*조건 수정$/s)
+  expect(bar.get('summary strong').text()).toBe(longDate(visit_date))
+  expect(bar.find('form.trip').exists()).toBe(true)
+  expect(wrapper.get('.forecast-head').text()).toContain(`기상청 ${longDate(visit_date)} 08:00 발표`)
+  expect(wrapper.get('.plan-reason').text()).toBe(
+    'AI 추천 식당은 느티공원에서 직선 320m 안에 있어요.',
+  )
+  expect(wrapper.findAll('ol.route > li h3').map((el) => el.text())).toEqual(['느티공원'])
+  expect(wrapper.get('main').text()).not.toContain(visit_date)
+  // 날짜는 일정 줄에 있으므로 기본 이름에는 다른 형식으로 되풀이하지 않는다.
+  expect(wrapper.get('input[name=title]').element.value).toBe('느티공원 나들이')
+  expect(wrapper.find('.date-summary').exists()).toBe(false)
+})
+
 it.each([201, 200])(
   '저장 응답 %i 후 상세 제목으로 이동하고 신규 저장에만 체크와 토스트를 표시한다',
   async (status) => {
@@ -478,6 +526,7 @@ it.each([201, 200])(
     await vi.waitFor(() => expect(wrapper.get('h1').text()).toBe('토요일'))
     expect(document.activeElement === wrapper.get('h1[tabindex="-1"]').element).toBe(true)
     expect(wrapper.findAll('.tag svg.save-check')).toHaveLength(status === 201 ? 1 : 0)
+    expect(wrapper.findAll('.tag .burst')).toHaveLength(status === 201 ? 1 : 0)
     expect(wrapper.findAll('.toast')).toHaveLength(status === 201 ? 1 : 0)
     expect(live.textContent).toBe(status === 201 ? '내 코스에 저장했어요' : '')
     expect(wrapper.find('main .toast').exists()).toBe(status === 201)

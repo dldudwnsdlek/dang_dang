@@ -6,7 +6,7 @@ defineProps({
 })
 </script>
 <template>
-  <div class="kind-tile" :class="[kind, size]" aria-hidden="true">
+  <span class="kind-tile" :class="[kind, size]" aria-hidden="true">
     <svg
       viewBox="0 0 48 48"
       fill="none"
@@ -40,5 +40,5 @@ defineProps({
         <path d="M31 31a3 3 0 1 0 0-.1M37 25a2.4 2.4 0 1 0 0-.1M41 32a2.4 2.4 0 1 0 0-.1" />
       </template>
     </svg>
-  </div>
+  </span>
 </template>
