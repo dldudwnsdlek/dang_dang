@@ -227,11 +227,10 @@ def recommend(data, workflow=None):
                 "조건에 맞는 여행지의 자료가 오래됐어요. ‘오래된 자료도 포함’을 켜면 후보를 볼 수 있어요. 방문 전 동반 규정을 확인해 주세요.",
             )
         unavailable(1)
-    # 점수가 같을 때만 주변에서 더 많은 시간대를 충족하는 여행지를 택한다.
+    # 점수순으로 코스를 만들어 보고 식당·카페까지 세 칸을 처음 채우는 여행지를 택한다.
+    # 그런 곳이 없으면 가장 많이 채운 곳, 칸 수가 같으면 점수가 높은 곳(max는 먼저 나온 것을 고른다).
     plans = []
     for candidate in options:
-        if candidate.score < options[0].score:
-            break
         draft = build_course_by_rule(
             candidate, pool(data, candidate.place), data["include_unverified"]
         )

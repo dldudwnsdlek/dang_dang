@@ -297,6 +297,32 @@ def test_automatic_base_breaks_equal_scores_with_available_stops(api, places):
     assert len(plan["items"]) == 3
 
 
+def test_automatic_base_prefers_full_course_over_isolated_top_score(api, places):
+    # 산책 태그로 점수가 가장 높은 여행지는 주변에 식당·카페가 없고,
+    # 점수가 낮은 다른 여행지 주변에만 식당·카페가 있다.
+    first = places["느티공원"]
+    first.lat = "37.610000"
+    first.tags = ["산책"]
+    first.save()
+    second = Place.objects.create(
+        name="두번째공원",
+        kind="attraction",
+        source="team",
+        sido="서울",
+        sigungu="성동구",
+        lat="37.543200",
+        lng="127.038100",
+        hours=first.hours,
+        tags=["문화"],
+    )
+    PetPolicy.objects.create(
+        place=second, pet_allowed=True, area="outdoor", verified_at=first.policy.verified_at
+    )
+    plan = post(api, OPTIONS, "recommendations/").json()
+    assert plan["base_place"]["name"] == "두번째공원"
+    assert len(plan["items"]) == 3
+
+
 def test_demo_command_does_not_mix_with_actual_data(db):
     from django.core.management.base import CommandError
 
