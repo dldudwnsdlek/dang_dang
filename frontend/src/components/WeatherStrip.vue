@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import WeatherIcon from '@/components/common/WeatherIcon.vue'
 import { issuedAt } from '@/utils/date'
 import { motionAllowed } from '@/utils/motion'
-import { condition, indoorReason } from '@/utils/weather'
+import { condition, indoorReason, weatherAt } from '@/utils/weather'
 const props = defineProps({
   weather: Object,
   times: Array,
@@ -26,9 +26,17 @@ watch(
   },
   { immediate: true },
 )
-const hours = computed(() =>
-  (props.times ?? []).map((time, index) => {
-    const weather = props.weather?.hours?.find((h) => h.time.slice(0, 2) === time.slice(0, 2))
+const hours = computed(() => {
+  if (props.weather?.periods) {
+    return props.weather.periods.map((w) => ({
+      time: w.period,
+      weather: w,
+      label: condition(w),
+      indoor: indoorReason(w),
+    }))
+  }
+  return (props.times ?? []).map((time, index) => {
+    const weather = weatherAt(props.weather, time)
     return {
       time,
       kind: props.labels[index],
@@ -36,10 +44,15 @@ const hours = computed(() =>
       label: weather && condition(weather),
       indoor: weather ? indoorReason(weather) : '',
     }
-  }),
-)
+  })
+})
 const alert = computed(() => {
   const alerts = props.weather?.available ? hours.value.filter((h) => h.indoor) : []
+  if (props.weather?.periods && alerts.length)
+    return (
+      alerts.map((h) => h.time + ' ' + h.indoor.replace(/ 예보$/, '')).join(', ') +
+      ' 예보에 따라 실내 동반 장소를 우선해요.'
+    )
   return alerts.length
     ? alerts.map((h) => `${h.time} ${h.indoor}`).join(', ') +
         '예요. 이 시각에는 실내 동반 장소를 우선해요.'
@@ -51,7 +64,7 @@ const demo = computed(() => !props.plain && props.weather?.source === '시연용
   <section class="forecast" aria-label="시간대별 예보" :aria-busy="busy">
     <div class="forecast-head">
       <strong>{{ place }} {{ plain ? '날씨' : '예보' }}</strong>
-      <span v-if="weather?.available && !plain"
+      <span v-if="weather?.available && (!plain || weather.periods)"
         >{{ weather.source }} {{ issuedAt(weather.base) }}
         {{ weather.delayed ? '· 최신 발표 지연' : weather.cached ? '· 저장된 예보' : '' }}</span
       >
@@ -62,10 +75,16 @@ const demo = computed(() => !props.plain && props.weather?.source === '시연용
     <p class="fine" v-if="!busy && !weather?.available">
       {{
         weather?.reason === 'OUT_OF_RANGE'
-          ? '방문일이 단기예보 범위를 벗어났어요.'
+          ? '방문일이 기상청 예보 범위를 벗어났어요.'
           : '예보를 불러오지 못했어요.'
       }}
       날씨를 제외하고 추천해요.
+    </p>
+    <p v-if="weather?.periods" class="fine">
+      수도권 {{ weather.periods[0].period === '하루' ? '하루' : '오전·오후' }} 예보
+      <template v-if="weather.high != null">
+        · {{ weather.city }} 최저 {{ weather.low }}℃ / 최고 {{ weather.high }}℃
+      </template>
     </p>
     <div :class="weather?.available ? 'hours' : 'sr-only'" aria-live="polite">
       <div
@@ -85,7 +104,7 @@ const demo = computed(() => !props.plain && props.weather?.source === '시연용
             </Transition>
           </span>
           <span class="condition-text"
-            >{{ label }} <span class="temp">{{ w.tmp }}℃</span></span
+            >{{ label }} <span v-if="!w.period" class="temp">{{ w.tmp }}℃</span></span
           >
           <span class="pop">강수 {{ w.pop }}%</span>
         </div>

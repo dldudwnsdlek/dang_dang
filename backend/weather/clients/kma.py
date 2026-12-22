@@ -23,6 +23,26 @@ def fetch(nx, ny, base, *, timeout=3):
         },
         timeout=timeout,
     )
+    return parse_response(response)
+
+
+def fetch_mid(operation, region, base, *, timeout):
+    response = requests.get(
+        f"https://apis.data.go.kr/1360000/MidFcstInfoService/{operation}",
+        params={
+            "serviceKey": unquote(settings.KMA_SERVICE_KEY.strip()),
+            "regId": region,
+            "tmFc": base.strftime("%Y%m%d1800"),
+            "pageNo": 1,
+            "numOfRows": 10,
+            "dataType": "JSON",
+        },
+        timeout=timeout,
+    )
+    return next((row for row in parse_response(response) if row.get("regId") == region), None)
+
+
+def parse_response(response):
     response.raise_for_status()
     data = response.json()["response"]
     code = str(data["header"]["resultCode"])

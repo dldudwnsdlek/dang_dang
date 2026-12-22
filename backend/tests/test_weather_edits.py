@@ -296,3 +296,48 @@ def test_rain_requires_explanation_of_indoor_change_and_respects_budget(
     assert len(result["explanation"]) <= 120 and gms.call_count == 3
     assert result["items"][:2] == course["items"][:2]
     assert result["items"][2]["place"]["id"] == cid
+
+
+def test_mid_forecast_periods_cache_and_fallback(api, places, settings):
+    from datetime import datetime
+
+    from weather.service import for_course
+
+    settings.KMA_SERVICE_KEY = "test"
+    now = timezone.make_aware(datetime(2026, 12, 22, 18))
+    land = dict(
+        wf5Am="맑음",
+        rnSt5Am=10,
+        wf5Pm="흐리고 눈",
+        rnSt5Pm=40,
+        wf8="흐림",
+        rnSt8=10,
+        wf10="맑음",
+        rnSt10=60,
+    )
+    temps = dict(taMin5=-8, taMax5=4, taMin8=-6, taMax8=0)
+    items = [dict(order=i, time=t) for i, t in enumerate(["11:30", "12:00", "14:00"], 1)]
+    with patch("weather.service.timezone.localtime", return_value=now), patch(
+        "weather.clients.kma.fetch_mid", side_effect=[land, temps]
+    ) as fetch, patch("weather.clients.kma.fetch") as short:
+        data = api.get(WEATHER, dict(region="서울", date="2026-12-27")).json()
+        assert data["base"] == "2026-12-22 18:00" and data["hours"] == []
+        assert for_course(data, items)["rain_slots"] == [2, 3]
+        assert [c.args[1] for c in fetch.call_args_list] == ["11B00000", "11B10101"]
+        daily = api.get(WEATHER, dict(place_id=places["느티공원"].pk, date="2026-12-30")).json()
+        assert daily["cached"] and daily["periods"][0]["period"] == "하루"
+        assert for_course(daily, items)["rain_slots"] == [1, 2, 3]
+        assert (
+            api.get(WEATHER, dict(region="서울", date="2027-01-02")).json()["reason"]
+            == "OUT_OF_RANGE"
+        )
+        assert fetch.call_count == 2
+        short.assert_not_called()
+    with patch("weather.service.timezone.localtime", return_value=now + timedelta(days=1)), patch(
+        "weather.clients.kma.fetch_mid", side_effect=TimeoutError
+    ):
+        old = api.get(WEATHER, dict(region="서울", date="2027-01-01")).json()
+        assert old["delayed"] and old["periods"][0]["pop"] == 60
+        assert (
+            api.get(WEATHER, dict(region="서울", date="2027-01-02")).json()["reason"] == "UPSTREAM"
+        )

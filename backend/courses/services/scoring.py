@@ -21,10 +21,12 @@ def score_preference(place_tags, wanted_tags):
 
 def is_bad_weather(w):
     """강수확률 60% 이상, 강수형태가 0이 아님, 기온 0도 이하 — 하나만 맞아도 '나쁜 날씨'(팀 추천 정책)"""
+    # 중기예보는 하루 최고기온도 기준 이하일 때만 추위로 판정한다.
+    temp = w.get("tmp", w.get("high"))
     return (
         w["pop"] >= settings.WEATHER_RULES["rain_pop"]
         or w["pty"] != 0
-        or w["tmp"] <= settings.WEATHER_RULES["cold_tmp"]
+        or (temp is not None and temp <= settings.WEATHER_RULES["cold_tmp"])
     )
 
 

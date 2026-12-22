@@ -66,6 +66,10 @@ def bad_weather(hour):
     """점수와 같은 기준으로 나쁜 날씨일 때만 그 까닭을 돌려준다."""
     if not hour or not is_bad_weather(hour):
         return None
+    if "period" in hour:
+        if hour["pty"] or hour["pop"] >= settings.WEATHER_RULES["rain_pop"]:
+            return f"{hour['period']} 강수확률이 {hour['pop']}%여서 실내를 우선한"
+        return f"하루 최고기온이 {hour['high']}℃여서 실내를 우선한"
     if hour["pty"]:
         return f"{PRECIPITATION.get(hour['pty'], '강수')} 예보가 있는"
     if hour["pop"] >= settings.WEATHER_RULES["rain_pop"]:

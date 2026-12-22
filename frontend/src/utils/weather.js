@@ -8,6 +8,7 @@ export function condition(w) {
 export function indoorReason(w) {
   if (w.pty) return condition(w) + ' 예보'
   if (w.pop >= 60) return '강수확률 ' + w.pop + '%'
+  if (w.period) return w.high <= 0 ? '최고기온 ' + w.high + '℃' : ''
   if (w.tmp <= 0) return '기온 ' + w.tmp + '℃'
   return ''
 }
@@ -30,4 +31,12 @@ export function hoursAhead(hours, from, most = 6) {
         rainy: h.pty > 0 || h.pop >= 60,
       }
     })
+}
+
+export function weatherAt(weather, time) {
+  if (weather?.periods) {
+    const period = time.slice(0, 2) < '12' ? '오전' : '오후'
+    return weather.periods.find((p) => p.period === period || p.period === '하루')
+  }
+  return weather?.hours?.find((h) => h.time.slice(0, 2) === time.slice(0, 2))
 }
