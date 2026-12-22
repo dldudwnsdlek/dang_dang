@@ -44,6 +44,39 @@ def test_cached_forecast_is_scoped_to_date_and_grid(api, places, settings):
         )
 
 
+def test_region_forecast_needs_no_place(api, db, settings):
+    settings.KMA_SERVICE_KEY = "test"
+    day = timezone.localdate()
+    rows = [
+        dict(fcstDate=day.strftime("%Y%m%d"), fcstTime="2300", category=k, fcstValue=v)
+        for k, v in dict(TMP="-3", POP="20", PTY="0", SKY="3").items()
+    ]
+    grids = []
+
+    def fetch(nx, ny, base, **kwargs):
+        grids.append((nx, ny))
+        return rows
+
+    with patch("weather.clients.kma.fetch", side_effect=fetch):
+        for region in ("서울", "경기", "인천"):
+            data = api.get(WEATHER, dict(region=region, date=day)).json()
+            assert data["available"] and data["hours"][-1]["tmp"] == -3
+    assert len(set(grids)) == 3 and (60, 127) in grids
+    for bad in [
+        dict(date=day),
+        dict(date=day, region="부산"),
+        dict(date=day, region="서울", place_id=1),
+    ]:
+        assert api.get(WEATHER, bad).status_code == 400
+
+
+def test_region_forecast_never_uses_demo_values(api, db, settings):
+    settings.DEBUG = True
+    settings.DEMO_WEATHER = True
+    data = api.get(WEATHER, dict(region="서울", date=timezone.localdate())).json()
+    assert data["available"] is False and "demo_rain" not in data
+
+
 def test_demo_is_opt_in_and_score_order_changes(api, places, settings):
     settings.DEBUG = True
     settings.DEMO_WEATHER = True

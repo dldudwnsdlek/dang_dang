@@ -4,6 +4,7 @@
 !.env.example
 *.sqlite3
 backend/data/raw/
+backend/media/
 node_modules/
 __pycache__/
 *.pyc

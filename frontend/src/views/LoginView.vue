@@ -7,37 +7,43 @@ import { useAuthStore } from '@/stores/auth'
 import { useDogsStore } from '@/stores/dogs'
 import { messageOf, safeNext } from '@/utils/errors'
 import { SIZE_LABEL, sizeClass } from '@/utils/size'
+import DogPhotoField from '@/components/common/DogPhotoField.vue'
 const auth = useAuthStore(),
   dogs = useDogsStore(),
   route = useRoute(),
   router = useRouter()
 const notify = inject('notify', () => {})
-// 가입할 때 함께 등록하는 강아지는 선택이다. 이름과 몸무게를 모두 적은 줄만 보낸다.
+// 가입할 때 함께 등록하는 강아지와 사진은 선택이다. 이름과 몸무게를 모두 적은 줄만 보낸다.
 let rowKey = 0
-const newDog = () => ({ key: ++rowKey, name: '', weight: '' })
+const newDog = () => ({ key: ++rowKey, name: '', weight: '', photo: undefined })
 const dogRows = ref([newDog()])
 const validWeight = (w) => w !== '' && Number(w) >= 0.5 && Number(w) <= 99.9
+const sizeOf = ({ weight }) => (validWeight(weight) ? sizeClass(weight) : undefined)
 function removeDog(index) {
   dogRows.value.splice(index, 1)
   if (!dogRows.value.length) dogRows.value.push(newDog())
 }
 async function registerDogs() {
   const rows = dogRows.value.filter((d) => d.name && validWeight(d.weight))
-  let failed = 0
+  let failed = 0,
+    unsent = 0
   for (const dog of rows) {
     try {
-      await dogsApi.create({
+      const saved = await dogsApi.create({
         name: dog.name,
         weight_kg: Number(dog.weight),
         breed: '',
         profile: {},
       })
+      // 사진만 올리지 못했을 때는 강아지 등록을 그대로 둔다.
+      if (dog.photo) await dogs.savePhoto(saved.id, dog.photo).catch(() => unsent++)
     } catch {
       failed++
     }
   }
   if (rows.length) await dogs.load().catch(() => {})
-  return failed
+  if (failed) return `강아지 ${failed}마리를 등록하지 못했어요. 내 강아지에서 다시 등록해 주세요.`
+  return unsent ? `사진 ${unsent}장을 올리지 못했어요. 내 강아지에서 다시 넣어 주세요.` : ''
 }
 const email = ref(''),
   nickname = ref(''),
@@ -64,10 +70,9 @@ async function submit() {
       registered = true
     }
     await auth.login(email.value, password.value)
-    const failed = signup.value ? await registerDogs() : 0
+    const trouble = signup.value ? await registerDogs() : ''
     await router.replace(next.value)
-    if (failed)
-      notify(`강아지 ${failed}마리를 등록하지 못했어요. 내 강아지에서 다시 등록해 주세요.`)
+    if (trouble) notify(trouble)
   } catch (e) {
     const data = e.response?.data
     const fields = data?.detail
@@ -145,13 +150,19 @@ async function submit() {
           등록하면 홈에서 강아지 이름으로 인사해요. 나중에 내 강아지에서 추가해도 돼요.
         </p>
         <div v-for="(dog, index) in dogRows" :key="dog.key" class="signup-dog">
+          <DogPhotoField
+            v-model="dog.photo"
+            :size="sizeOf(dog)"
+            :name="dog.name || index + 1 + '번째 강아지'"
+            :disabled="busy"
+          />
           <label
             >이름<input
               v-model.trim="dog.name"
               :name="'dog-name-' + index"
               maxlength="20"
               placeholder="코코"
-              :required="dog.weight !== ''"
+              :required="dog.weight !== '' || !!dog.photo"
           /></label>
           <label
             >몸무게<span class="weight-field"
@@ -164,15 +175,13 @@ async function submit() {
                 max="99.9"
                 step="0.1"
                 placeholder="5.0"
-                :required="dog.name !== ''"
+                :required="dog.name !== '' || !!dog.photo"
               /><span aria-hidden="true">kg</span></span
             ></label
           >
-          <span class="size-hint">{{
-            validWeight(dog.weight) ? SIZE_LABEL[sizeClass(dog.weight)] : ''
-          }}</span>
+          <span class="size-hint">{{ SIZE_LABEL[sizeOf(dog)] }}</span>
           <button
-            v-if="dogRows.length > 1 || dog.name || dog.weight"
+            v-if="dogRows.length > 1 || dog.name || dog.weight || dog.photo"
             type="button"
             class="link"
             :aria-label="(dog.name || index + 1 + '번째 강아지') + ' 빼기'"

@@ -48,9 +48,12 @@ class MeView(generics.RetrieveUpdateDestroyAPIView):
     @transaction.atomic
     def perform_destroy(self, user):
         """회원 탈퇴 (F05): 계정을 비활성화하고, 강아지는 지우고, 개인정보는 비워요.
-        후기·댓글은 남아요(화면에는 '탈퇴한 사용자'로 표시)."""
+        후기·댓글·추천 코스는 남아요(화면에는 '탈퇴한 사용자'로 표시).
+        공개한 코스는 원래 코스와 함께 지워져요."""
         user.review_set.update(author=None)
         user.comment_set.update(author=None)
+        user.recommendedcourse_set.update(author=None)
+        user.favorite_set.all().delete()
         user.dogs.all().delete()
         user.courses.all().delete()
         user.email = f"withdrawn-{user.pk}@deleted.invalid"  # 같은 이메일로 다시 가입할 수 있게

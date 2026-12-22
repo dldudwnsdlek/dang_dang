@@ -1,5 +1,4 @@
 import django_filters
-from django.conf import settings
 from django.db.models import Q
 from django.http import Http404
 from django.utils import timezone
@@ -10,7 +9,7 @@ from rest_framework.response import Response
 
 from common.exceptions import ApiError
 from courses.serializers import Conditions
-from courses.services import planning, rehearsal
+from courses.services import planning
 from places.services.checker import usable
 
 from .models import Place
@@ -58,11 +57,14 @@ class PlaceViewSet(viewsets.ReadOnlyModelViewSet):
             today=timezone.localdate(),
             visit_time=v["time"],
             area=v["area"],
-            stale_years=settings.POLICY_STALE_YEARS,  # '오래됐다'의 기준은 settings 한곳에서
+            stale_years=None,  # 오래된 자료도 늘 함께 보여 준다
         )
 
     def list(self, request, *args, **kwargs):
         cond = self._condition(request)
+        if not {"date", "time"} & request.query_params.keys():
+            # 이름과 지역만으로 찾을 때는 지금 문을 닫은 곳도 결과에서 빼지 않는다.
+            cond.visit_time = None
         wanted = set(request.query_params.get("status", "ok,check").split(","))
         if not wanted <= {"ok", "check", "no"}:
             raise ApiError("VALIDATION_ERROR", "검색할 판정 조건을 확인해 주세요.")
@@ -161,7 +163,7 @@ class PlaceViewSet(viewsets.ReadOnlyModelViewSet):
             "start_time": cond.visit_time,
             "area": cond.area,
             "tags": request.query_params.getlist("tag"),
-            "include_unverified": request.query_params.get("include_unverified", "false"),
+            "include_unverified": request.query_params.get("include_unverified", "true"),
         }
         serializer = Conditions(data=query)
         serializer.is_valid(raise_exception=True)
@@ -176,9 +178,4 @@ class PlaceViewSet(viewsets.ReadOnlyModelViewSet):
             }
             ranked.append({**planning.as_place(c), "nearby_kinds": len(kinds)})
         ranked.sort(key=lambda p: -p["nearby_kinds"])
-        payload = {"results": ranked[:3]}
-        if scenario := rehearsal.scenario():
-            payload["demo"] = scenario[0]
-        if practice := rehearsal.scenario(indoor_practice=True):
-            payload["indoor_practice"] = practice[0]
-        return Response(payload)
+        return Response({"results": ranked[:3]})

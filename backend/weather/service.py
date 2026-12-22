@@ -14,6 +14,12 @@ from .clients import kma
 from .models import WeatherForecast
 
 FIELDS = ("tmp", "pop", "pty", "sky")
+# 지역 전체를 대표하는 지점. 서울시청, 경기도청(수원), 인천시청의 위치다.
+REGION_POINTS = {
+    "서울": (37.5665, 126.9780),
+    "경기": (37.2892, 127.0535),
+    "인천": (37.4563, 126.7052),
+}
 
 
 def publication():
@@ -104,14 +110,13 @@ def course_weather(course, place=None):
 
 
 def weather_for(place, day, *, course=None):
-    result = dict(date=day.isoformat(), available=False, hours=[])
     if demo_enabled():
         rain = cache.get(demo_key(course), settings.DEMO_RAIN) if course else settings.DEMO_RAIN
         hours = [dict(time=f"{h:02}:00", tmp=8, pop=10, pty=0, sky=1) for h in (10, 12, 14)]
         if rain:
             hours[2].update(tmp=3, pop=80, pty=1, sky=4)
         return dict(
-            date=result["date"],
+            date=day.isoformat(),
             available=True,
             hours=hours,
             source="시연용 예보",
@@ -119,10 +124,20 @@ def weather_for(place, day, *, course=None):
             base="11:00" if rain else "08:00",
             cached=False,
         )
+    return forecast_at(float(place.lat), float(place.lng), day)
+
+
+def region_weather(region, day):
+    """여행지를 정하기 전에 보는 지역 날씨. 시연 모드에서도 실제 예보만 쓴다."""
+    return forecast_at(*REGION_POINTS[region], day)
+
+
+def forecast_at(lat, lng, day):
+    result = dict(date=day.isoformat(), available=False, hours=[])
     base = publication()
     if not timezone.localdate() <= day <= last_day(base):
         return dict(result, reason="OUT_OF_RANGE")
-    nx, ny = latlon_to_grid(float(place.lat), float(place.lng))
+    nx, ny = latlon_to_grid(lat, lng)
     query = WeatherForecast.objects.filter(nx=nx, ny=ny, fcst_date=day)
     cached = query.filter(base_date=base.date(), base_time=base.time()).exists()
     pending_key = f"kma-pending:{nx}:{ny}:{base.isoformat()}"

@@ -104,6 +104,23 @@ def test_11_오래된_자료는_옵션을_켤_때만_포함():
     assert not usable(res) and usable(res, include_unverified=True)
 
 
+def test_날짜_기준을_주지_않으면_오래된_자료를_따로_표시하지_않는다():
+    old = dict(written_at=date(2022, 5, 1), verified_at=None)
+    assert check_place(place(**old), req(stale_years=None)).status == "ok"
+    assert check_place(place(written_at=None, verified_at=None), req(stale_years=None)).include == (
+        "yes"
+    )
+    res = check_place(place(**old, pet_allowed=None), req(stale_years=None))
+    assert codes(res) == {"PET_UNCLEAR"} and not usable(res)
+
+
+def test_방문_시각을_정하지_않으면_영업시간을_보지_않는다():
+    closed = {d: None for d in range(7)}
+    for hours in (closed, None):
+        assert check_place(place(hours=hours), req(visit_time=None)).status == "ok"
+    assert check_place(place(pet_allowed=False), req(visit_time=None)).status == "no"
+
+
 def test_불일치가_확인필요보다_먼저다():
     res = check_place(place(pet_allowed=False, hours=None), req())
     assert res.status == "no" and codes(res) == {"PET_BANNED"}

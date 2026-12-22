@@ -1,5 +1,5 @@
 from django.db import transaction
-from django.db.models import Count, Exists, OuterRef
+from django.db.models import Avg, Case, Count, Exists, OuterRef, Prefetch, Q, When
 from django.http import Http404
 from rest_framework import viewsets
 from rest_framework.decorators import action
@@ -8,9 +8,41 @@ from rest_framework.response import Response
 
 from common.exceptions import ApiError
 from common.permissions import IsOwner
+from courses.models import CourseItem
+from courses.services import saved
+from places.regions import CAPITAL_REGION, CAPITAL_REGIONS
+from weather.service import weather_for
 
-from .models import Like, Report, Review
-from .serializers import CommentSerializer, Filters, ReportInput, ReviewRead, ReviewWrite
+from .models import (
+    CoursePost,
+    Favorite,
+    Like,
+    RecommendedCourse,
+    RecommendedStop,
+    Report,
+    Review,
+)
+from .serializers import (
+    CommentSerializer,
+    CopyInput,
+    CourseFilters,
+    CoursePostRead,
+    CoursePostWrite,
+    Filters,
+    RecommendedCourseRead,
+    RecommendedCourseWrite,
+    ReportInput,
+    ReviewRead,
+    ReviewWrite,
+)
+
+READ = ("GET", "HEAD", "OPTIONS")
+
+
+def cleaned(cls, data, **kwargs):
+    serializer = cls(data=data, **kwargs)
+    serializer.is_valid(raise_exception=True)
+    return serializer.validated_data
 
 
 class ReviewViewSet(viewsets.ModelViewSet):
@@ -19,7 +51,7 @@ class ReviewViewSet(viewsets.ModelViewSet):
     lookup_value_regex = r"\d+"
 
     def get_permissions(self):
-        if self.request.method in ("GET", "HEAD", "OPTIONS"):
+        if self.request.method in READ:
             return [AllowAny()]
         if self.action in ("destroy", "partial_update"):
             return [IsAuthenticated(), IsOwner()]
@@ -29,7 +61,7 @@ class ReviewViewSet(viewsets.ModelViewSet):
         match = dict(user_id=self.request.user.pk, review=OuterRef("pk"))
         qs = (
             Review.objects.filter(hidden=False)
-            .select_related("author", "place", "course")
+            .select_related("author", "place", "course__post")
             .annotate(
                 comment_count=Count("comments", distinct=True),
                 like_count=Count("like", distinct=True),
@@ -38,11 +70,13 @@ class ReviewViewSet(viewsets.ModelViewSet):
             )
         )
         if self.action == "list":
-            params = Filters(data=self.request.query_params)
-            params.is_valid(raise_exception=True)
-            f = params.validated_data
+            f = cleaned(Filters, self.request.query_params)
             if "place" in f:
                 qs = qs.filter(place_id=f["place"])
+            if "course" in f:
+                qs = qs.filter(course__post=f["course"], course__post__hidden=False)
+            if f.get("q"):
+                qs = qs.filter(place__name__icontains=f["q"])
             if "size" in f:
                 qs = qs.filter(**{"has_" + f["size"]: True})
             if f["multi"]:
@@ -65,9 +99,9 @@ class ReviewViewSet(viewsets.ModelViewSet):
             context=self.get_serializer_context(),
         )
         serializer.is_valid(raise_exception=True)
-        saved = serializer.save(author=request.user)
+        written = serializer.save(author=request.user)
         return Response(
-            self.get_serializer(self.get_queryset().get(pk=saved.pk)).data,
+            self.get_serializer(self.get_queryset().get(pk=written.pk)).data,
             status=200 if review else 201,
         )
 
@@ -134,3 +168,175 @@ class ReviewViewSet(viewsets.ModelViewSet):
             review.hidden = True
             review.save(update_fields=["hidden"])
         return Response({"reported": True}, status=201)
+
+
+class CommunityCourses(viewsets.GenericViewSet):
+    """두 가지 코스 목록이 함께 쓰는 권한과 지역·크기 필터."""
+
+    lookup_value_regex = r"\d+"
+
+    def get_permissions(self):
+        if self.request.method in READ:
+            return [AllowAny()]
+        return [IsAuthenticated()]
+
+    def get_object(self):
+        try:
+            return super().get_object()
+        except Http404:
+            raise ApiError("COURSE_NOT_FOUND", "공개된 코스를 찾을 수 없어요.", 404)
+
+    def in_region(self, queryset, sido):
+        raise NotImplementedError
+
+    def narrowed(self, queryset, filters):
+        if "size" in filters:
+            queryset = queryset.filter(**{"has_" + filters["size"]: True})
+        return queryset
+
+    def list(self, request):
+        filters = cleaned(CourseFilters, request.query_params)
+        rows = self.narrowed(self.get_queryset(), filters)
+        # 지역 버튼의 개수는 지금 고른 지역과 관계없이 크기와 즐겨찾기 조건만 반영한다.
+        counts = {CAPITAL_REGION: rows.count()}
+        counts.update({sido: self.in_region(rows, sido).count() for sido in CAPITAL_REGIONS})
+        if filters["region"] != CAPITAL_REGION:
+            rows = self.in_region(rows, filters["region"])
+        page = self.paginate_queryset(rows)
+        response = self.get_paginated_response(self.get_serializer(page, many=True).data)
+        response.data["region_counts"] = counts
+        return response
+
+    def full(self, pk, status=200):
+        """상세 응답은 지도에 필요한 좌표까지 담는다."""
+        obj = self.get_queryset().get(pk=pk)
+        context = {**self.get_serializer_context(), "full": True}
+        return Response(self.serializer_class(obj, context=context).data, status=status)
+
+    def retrieve(self, request, pk=None):
+        return self.full(self.get_object().pk)
+
+
+class CoursePostViewSet(CommunityCourses):
+    serializer_class = CoursePostRead
+
+    def in_region(self, queryset, sido):
+        return queryset.filter(course__base_place__sido=sido)
+
+    def get_queryset(self):
+        public = Q(course__review__hidden=False)
+        return (
+            CoursePost.objects.filter(hidden=False)
+            .select_related("course__owner")
+            .prefetch_related(
+                Prefetch(
+                    "course__items", queryset=CourseItem.objects.select_related("place__policy")
+                )
+            )
+            .annotate(
+                review_count=Count("course__review", filter=public),
+                rating=Avg("course__review__rating", filter=public),
+            )
+            # 후기가 있는 코스를 먼저, 그 안에서는 새로 올라온 순서로 보여 준다.
+            .order_by(Case(When(review_count__gt=0, then=0), default=1), "-pk")
+        )
+
+    def create(self, request):
+        serializer = CoursePostWrite(data=request.data, context=self.get_serializer_context())
+        serializer.is_valid(raise_exception=True)
+        return self.full(serializer.save().pk, status=201)
+
+    def destroy(self, request, pk=None):
+        post = self.get_object()
+        if post.course.owner_id != request.user.pk:
+            raise ApiError("NOT_OWNER", "내가 공개한 코스만 내릴 수 있어요.", 403)
+        CoursePost.objects.filter(pk=post.pk).delete()
+        return Response(status=204)
+
+    @action(detail=True, methods=["post"])
+    def copy(self, request, pk=None):
+        """순서와 시각만 가져오고, 고른 날짜의 영업과 동반 조건은 저장할 때 다시 확인한다."""
+        post = self.get_object()
+        day = cleaned(CopyInput, request.data)["visit_date"]
+        course = post.course
+        items = list(course.items.all())
+        data = dict(
+            title=course.title,
+            region=CAPITAL_REGION,
+            base_place_id=course.base_place_id,
+            visit_date=day,
+            start_time=items[0].visit_time.strftime("%H:%M"),
+            tags=[],
+            area="any",
+            radius_km=course.radius_km,
+            include_unverified=True,
+            items=[dict(order=i.order, place_id=i.place_id) for i in items],
+        )
+        weather = weather_for(course.base_place, day)
+        copied, created = saved.save(request.user, data, f"community-{post.pk}-{day}", weather)
+        return Response(
+            {"course_id": copied.pk, "title": copied.title, "visit_date": copied.visit_date},
+            status=201 if created else 200,
+        )
+
+
+class RecommendedCourseViewSet(CommunityCourses):
+    serializer_class = RecommendedCourseRead
+
+    def get_queryset(self):
+        mine = Favorite.objects.filter(user_id=self.request.user.pk, course=OuterRef("pk"))
+        return (
+            RecommendedCourse.objects.filter(hidden=False)
+            .select_related("author")
+            .prefetch_related(
+                Prefetch("stops", queryset=RecommendedStop.objects.select_related("place__policy"))
+            )
+            .annotate(favorite=Exists(mine))
+            .order_by("-pk")
+        )
+
+    def in_region(self, queryset, sido):
+        # 여러 지역을 지나는 코스는 지나는 지역마다 보이되 한 목록에 두 번 나오지 않게 한다.
+        stops = RecommendedStop.objects.filter(course=OuterRef("pk"), place__sido=sido)
+        return queryset.filter(Exists(stops))
+
+    def narrowed(self, queryset, filters):
+        queryset = super().narrowed(queryset, filters)
+        return queryset.filter(favorite=True) if filters["favorites"] else queryset
+
+    def write(self, request, course=None):
+        serializer = RecommendedCourseWrite(
+            course,
+            data=request.data,
+            partial=course is not None,
+            context=self.get_serializer_context(),
+        )
+        serializer.is_valid(raise_exception=True)
+        written = serializer.save(author=request.user)
+        return self.full(written.pk, status=200 if course else 201)
+
+    def own(self):
+        course = self.get_object()
+        if course.author_id != self.request.user.pk:
+            raise ApiError("NOT_OWNER", "내가 올린 코스만 고칠 수 있어요.", 403)
+        return course
+
+    def create(self, request):
+        return self.write(request)
+
+    def partial_update(self, request, pk=None):
+        return self.write(request, self.own())
+
+    def destroy(self, request, pk=None):
+        self.own().delete()
+        return Response(status=204)
+
+    @action(detail=True, methods=["post", "delete"])
+    def favorite(self, request, pk=None):
+        """같은 버튼을 두 번 눌러도 결과가 같다."""
+        course = self.get_object()
+        if request.method == "DELETE":
+            Favorite.objects.filter(course=course, user=request.user).delete()
+            return Response(status=204)
+        _, created = Favorite.objects.get_or_create(course=course, user=request.user)
+        return Response({"favorite": True}, status=201 if created else 200)

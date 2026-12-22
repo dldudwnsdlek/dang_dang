@@ -2,7 +2,7 @@
 import { computed, reactive, ref, watch, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { placesApi } from '@/api/places'
-import { areas, kinds, today, districts } from '@/utils/trip'
+import { kinds, districts } from '@/utils/trip'
 import { messageOf } from '@/utils/errors'
 import { motionAllowed } from '@/utils/motion'
 import StatusBadge from '@/components/common/StatusBadge.vue'
@@ -10,16 +10,7 @@ import PlaceCard from '@/components/PlaceCard.vue'
 import KakaoMap from '@/components/map/KakaoMap.vue'
 const route = useRoute(),
   router = useRouter()
-const defaults = {
-  sido: '',
-  sigungu: '',
-  kind: '',
-  q: '',
-  date: today(),
-  time: '12:00',
-  area: 'any',
-  status: 'ok,check',
-}
+const defaults = { q: '', sido: '', sigungu: '', kind: '' }
 const form = reactive({ ...defaults })
 const selected = computed(() => Number(route.query.selected) || undefined)
 const hovered = ref()
@@ -32,11 +23,16 @@ const result = ref(null),
 // 결과 수가 이전 검색과 달라졌을 때만 숫자를 한 번 튀긴다.
 const recounted = ref(false)
 const selectedPlace = computed(() => result.value?.results.find((p) => p.id === selected.value))
-const filters = computed(() =>
-  Object.fromEntries(Object.entries(route.query).filter(([k]) => k !== 'selected')),
+// 검색에 쓰는 값만 주소에서 읽는다. 새로고침하거나 상세에서 돌아와도 그대로 이어진다.
+const conditions = computed(() =>
+  Object.fromEntries(
+    [...Object.keys(defaults), 'page']
+      .filter((key) => route.query[key])
+      .map((key) => [key, route.query[key]]),
+  ),
 )
 watch(
-  [() => JSON.stringify(filters.value), retry],
+  [() => JSON.stringify(conditions.value), retry],
   async (_, __, cleanup) => {
     let ignore = false
     waiting.value = false
@@ -45,7 +41,7 @@ watch(
       clearTimeout(timer)
       ignore = true
     })
-    for (const key in defaults) form[key] = filters.value[key] ?? defaults[key]
+    for (const key in defaults) form[key] = conditions.value[key] ?? defaults[key]
     busy.value = true
     error.value = ''
     try {
@@ -77,6 +73,32 @@ function select(id) {
 function submit() {
   router.push({ query: Object.fromEntries(Object.entries(form).filter(([, v]) => v !== '')) })
 }
+// 필터는 고르는 대로 바로 적용한다. 적어 둔 장소 이름도 함께 검색한다.
+const filtersOpen = ref(false),
+  filterButton = ref(null)
+const picked = computed(
+  () => ['sido', 'sigungu', 'kind'].filter((key) => conditions.value[key]).length,
+)
+function closeFilters() {
+  filtersOpen.value = false
+  filterButton.value.focus()
+}
+function pickRegion() {
+  form.sigungu = ''
+  submit()
+}
+// ‘중구’처럼 여러 지역에 있는 이름을 구분하려고 시·군·구는 지역과 함께 고른다.
+const districtGroups = computed(() =>
+  form.sido ? { [form.sido]: districts[form.sido] } : districts,
+)
+const district = computed({
+  get: () => (form.sigungu ? `${form.sido} ${form.sigungu}` : ''),
+  set(value) {
+    if (value) [form.sido, form.sigungu] = value.split(' ')
+    else form.sigungu = ''
+    submit()
+  },
+})
 // 지운 장소 이름은 낱말별로 흩어지게 잠깐 남긴다. 입력값은 바로 비운다.
 const dissolving = ref([])
 watch(
@@ -101,60 +123,22 @@ function reset() {
     <p class="sub">서울·경기·인천에서 반려견과 함께할 수 있는 장소를 찾아보세요.</p>
   </div>
   <div class="search-layout">
-    <form class="card stack filters" @submit.prevent="submit" id="search">
-      <div class="actions between">
-        <h2>검색 조건</h2>
-        <button class="link" type="button" @click="reset">초기화</button>
-      </div>
-      <label
-        >지역<select v-model="form.sido" @change="form.sigungu = ''">
-          <option value="">수도권 전체</option>
-          <option v-for="s in Object.keys(districts)" :key="s">{{ s }}</option>
-        </select></label
-      >
-      <label
-        >시·군·구<input
-          v-model.trim="form.sigungu"
-          list="districts"
-          placeholder="예: 수원시"
-        /><datalist v-if="districts[form.sido]" id="districts">
-          <option v-for="d in districts[form.sido]" :key="d">{{ d }}</option>
-        </datalist></label
-      >
-      <label>방문일<input type="date" required v-model="form.date" /></label>
-      <label>방문 시각<input type="time" required v-model="form.time" /></label>
-      <label
-        >장소 종류<select v-model="form.kind">
-          <option value="">전체</option>
-          <option v-for="(name, key) in kinds" :value="key" :key="key">{{ name }}</option>
-        </select></label
-      >
-      <label
-        >동반 구역<select v-model="form.area">
-          <option v-for="key in ['any', 'indoor', 'outdoor']" :key="key" :value="key">
-            {{ areas[key] }}
-          </option>
-        </select></label
-      >
-      <label
-        >판정 결과<select v-model="form.status">
-          <option value="ok">조건 충족만</option>
-          <option value="ok,check">확인 필요 포함</option>
-          <option value="ok,check,no">조건 불일치 포함</option>
-        </select></label
-      >
-      <button class="primary">조건 적용</button>
-    </form>
     <section>
-      <div class="actions nowrap">
+      <form class="search-bar" role="search" @submit.prevent="submit">
         <div class="search-field">
           <input
             type="search"
-            form="search"
             v-model.trim="form.q"
             placeholder="장소 이름으로 검색"
-            aria-label="장소 이름"
+            aria-label="장소 이름으로 검색"
+            enterkeyhint="search"
           />
+          <button class="send" aria-label="검색">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+              <circle cx="11" cy="11" r="6.5" />
+              <path d="m16 16 4.5 4.5" />
+            </svg>
+          </button>
           <div v-if="dissolving.length" class="dissolve" aria-hidden="true">
             <span
               v-for="(word, i) in dissolving"
@@ -165,19 +149,84 @@ function reset() {
             >
           </div>
         </div>
-        <button class="primary" form="search">검색</button>
-      </div>
-      <div class="actions between">
-        <p class="fine" aria-live="polite">
-          <template v-if="waiting">검색 중</template>
-          <template v-else-if="result"
-            >검색 결과
-            <strong :key="result.count" :class="{ 'count-pop': recounted }">{{
-              result.count.toLocaleString('ko-KR')
-            }}</strong>곳</template
+        <button
+          ref="filterButton"
+          type="button"
+          class="outline filter-toggle"
+          aria-controls="place-filters"
+          :aria-expanded="filtersOpen"
+          @click="filtersOpen = !filtersOpen"
+        >
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+            <path d="M4 8h8m6 0h2M4 16h2m6 0h8" />
+            <circle cx="15" cy="8" r="2.6" />
+            <circle cx="9" cy="16" r="2.6" />
+          </svg>
+          필터
+          <span v-if="picked" class="filter-count"
+            >{{ picked }}<span class="sr-only">개 적용</span></span
           >
-        </p>
-      </div>
+        </button>
+      </form>
+      <Transition name="unroll">
+        <div
+          v-if="filtersOpen"
+          id="place-filters"
+          class="filters"
+          role="group"
+          aria-label="검색 필터"
+          @keydown.esc="closeFilters"
+        >
+          <button class="link" type="button" @click="reset">초기화</button>
+          <fieldset>
+            <legend>지역</legend>
+            <div class="choices">
+              <label v-for="name in ['', ...Object.keys(districts)]" :key="name"
+                ><input
+                  type="radio"
+                  name="sido"
+                  :value="name"
+                  v-model="form.sido"
+                  @change="pickRegion"
+                />{{ name || '수도권 전체' }}</label
+              >
+            </div>
+          </fieldset>
+          <label
+            >시·군·구<select v-model="district" name="sigungu">
+              <option value="">전체</option>
+              <optgroup v-for="(names, sido) in districtGroups" :key="sido" :label="sido">
+                <option v-for="name in names" :key="name" :value="`${sido} ${name}`">
+                  {{ name }}
+                </option>
+              </optgroup>
+            </select></label
+          >
+          <fieldset>
+            <legend>장소 종류</legend>
+            <div class="choices">
+              <label v-for="(name, key) in { '': '전체', ...kinds }" :key="key"
+                ><input
+                  type="radio"
+                  name="kind"
+                  :value="key"
+                  v-model="form.kind"
+                  @change="submit"
+                />{{ name }}</label
+              >
+            </div>
+          </fieldset>
+        </div>
+      </Transition>
+      <p class="fine search-count" aria-live="polite">
+        <template v-if="waiting">검색 중</template>
+        <template v-else-if="result"
+          >검색 결과
+          <strong :key="result.count" :class="{ 'count-pop': recounted }">{{
+            result.count.toLocaleString('ko-KR')
+          }}</strong>곳</template
+        >
+      </p>
       <p class="error" v-if="error" role="alert">
         {{ error }} <button class="link" @click="retry++">다시 검색</button>
         <span v-if="result?.count">이전 결과를 표시하고 있어요.</span>
@@ -193,7 +242,10 @@ function reset() {
         </div>
       </div>
       <div v-if="!busy && !error && result?.count === 0" class="note">
-        조건에 맞는 장소가 없어요. <button class="link" @click="reset">필터 모두 해제하기</button>
+        조건에 맞는 장소가 없어요.
+        <button class="link" @click="reset">
+          {{ picked ? '필터 모두 해제하기' : '검색어 지우기' }}
+        </button>
       </div>
       <div class="results" :class="{ refreshing: waiting && result }" :aria-busy="busy">
         <PlaceCard
@@ -202,6 +254,7 @@ function reset() {
           :place="p"
           :index="i + 1"
           :selected="selected === p.id"
+          anytime
           @select="select"
           @hover="hovered = $event"
           :to="{ path: '/places/' + p.id, query: { ...route.query, selected: p.id } }"
@@ -211,7 +264,7 @@ function reset() {
         <button
           class="outline"
           :disabled="!result.previous"
-          @click="router.push({ query: { ...filters, page: page - 1 } })"
+          @click="router.push({ query: { ...conditions, page: page - 1 } })"
         >
           이전
         </button>
@@ -219,7 +272,7 @@ function reset() {
         <button
           class="outline"
           :disabled="!result.next"
-          @click="router.push({ query: { ...filters, page: page + 1 } })"
+          @click="router.push({ query: { ...conditions, page: page + 1 } })"
         >
           다음
         </button>

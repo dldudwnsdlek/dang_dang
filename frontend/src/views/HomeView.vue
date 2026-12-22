@@ -1,24 +1,22 @@
 <script setup>
+import RegionWeather from '@/components/RegionWeather.vue'
 import WeatherStrip from '@/components/WeatherStrip.vue'
 import RecentReviews from '@/components/reviews/RecentReviews.vue'
-import { forecast } from '@/api/weather'
 import { computed, nextTick, ref, watch, onBeforeUnmount } from 'vue'
 import { placesApi } from '@/api/places'
-import { courseTimes, useCourseStore } from '@/stores/course'
+import { useCourseStore } from '@/stores/course'
 import { useTripStore } from '@/stores/trip'
 import { useAuthStore } from '@/stores/auth'
 import { useDogsStore } from '@/stores/dogs'
-import StatusBadge from '@/components/common/StatusBadge.vue'
-import PlaceInfo from '@/components/common/PlaceInfo.vue'
 import PlacePhoto from '@/components/common/PlacePhoto.vue'
-import KindTile from '@/components/common/KindTile.vue'
 import TripFilterBar from '@/components/TripFilterBar.vue'
 import CourseSlot from '@/components/CourseSlot.vue'
 import KakaoMap from '@/components/map/KakaoMap.vue'
 import { messageOf } from '@/utils/errors'
 import { josa } from '@/utils/josa'
 import { longDate } from '@/utils/date'
-import { motionAllowed, playOnce, vUnfold } from '@/utils/motion'
+import { motionAllowed, playOnce, vRest, vUnfold } from '@/utils/motion'
+import { category, locationOf, markersOf } from '@/utils/place'
 import { kinds, regionLabel } from '@/utils/trip'
 const trip = useTripStore(),
   course = useCourseStore(),
@@ -36,53 +34,16 @@ const companions = computed(() => {
   if (names.length > 3) return `${names.slice(0, 3).join(', ')} 외 ${names.length - 3}마리`
   return names.join(', ')
 })
-const words = computed(() => [
-  '오늘',
-  josa(companions.value, '와'),
-  '함께',
-  '어디로',
-  '떠나볼까요?',
+// 제목은 한 문장을 두 줄로 나눠 쓴다. 둘째 줄이 묻는 말이다.
+const headline = computed(() => [
+  ['오늘', josa(companions.value, '와'), '함께'],
+  ['어디로', '떠나볼까요?'],
 ])
-const headline = computed(() => words.value.join(' '))
 // 제목은 새로고침한 뒤 한 번만 떠오른다. 이름이 늦게 와도 그 낱말만 제자리에서 바뀐다.
 const rising = ref(playOnce('home-title'))
-const demo = ref(null),
-  practice = ref(null),
-  picked = ref(null)
-const forecastPlace = computed(() => picked.value ?? places.value[0])
-const markers = computed(() =>
-  picked.value
-    ? [
-        places.value.find((p) => p.id === picked.value.id) ?? picked.value,
-        ...places.value.filter((p) => p.id !== picked.value.id),
-      ].slice(0, 3)
-    : places.value,
-)
-function fillDemo({ base, form }) {
-  trip.form = { ...form, tags: [...form.tags] }
-  picked.value = { ...base, region: form.region, day: form.visit_date, time: form.start_time }
-  course.error = ''
-}
-watch(
-  () => [
-    trip.form.region,
-    trip.form.area,
-    trip.form.include_unverified,
-    trip.form.visit_date,
-    trip.form.start_time,
-  ],
-  ([region, area, include, date, time]) => {
-    if (
-      picked.value &&
-      (region !== picked.value.region ||
-        area !== 'any' ||
-        !include ||
-        date !== picked.value.day ||
-        time !== picked.value.time)
-    )
-      picked.value = null
-  },
-)
+// 첫 화면 사진은 같은 자리에 두 겹으로 놓는다. 앞 겹에는 걷는 사람과 반려견만 남겨 글자가 그 뒤로 지나간다.
+const scene = { 'home-meadow': [1600, 2400, 3200], 'home-walkers': [1600, 2400, 4200] }
+const sceneFiles = (name, widths) => widths.map((w) => `/images/${name}-${w}.webp ${w}w`).join(', ')
 const places = ref([]),
   error = ref(''),
   loading = ref(false)
@@ -92,7 +53,6 @@ watch(
     trip.form.start_time,
     trip.form.region,
     trip.form.area,
-    trip.form.include_unverified,
     trip.form.tags.join(),
   ],
   async (_, __, cleanup) => {
@@ -111,16 +71,10 @@ watch(
         time: f.start_time,
         area: f.area,
         region: f.region,
-        include_unverified: f.include_unverified,
       })
       f.tags.forEach((tag) => params.append('tag', tag))
       const data = await placesApi.top(params)
-      if (!ignore) {
-        places.value = data.results
-        demo.value = data.demo ?? null
-        practice.value = data.indoor_practice ?? null
-        if (!demo.value && !practice.value) picked.value = null
-      }
+      if (!ignore) places.value = data.results
     } catch (e) {
       if (!ignore) error.value = messageOf(e)
     } finally {
@@ -128,27 +82,6 @@ watch(
     }
   },
   { immediate: true },
-)
-const weather = ref(null),
-  fetching = ref(false)
-const times = computed(() => courseTimes(trip.form.start_time))
-watch(
-  [() => forecastPlace.value?.id, () => trip.form.visit_date],
-  async ([place, date], _, cleanup) => {
-    let active = true
-    cleanup(() => (active = false))
-    weather.value = null
-    fetching.value = !!(place && date)
-    if (!fetching.value) return
-    try {
-      const result = await forecast(place, date)
-      if (active) weather.value = result
-    } catch {
-      if (active) weather.value = { available: false }
-    } finally {
-      if (active) fetching.value = false
-    }
-  },
 )
 // 처음 홈에는 지도를 두지 않는다. 추천을 받은 뒤에만 아래에 일정과 지도를 펼친다.
 const shown = ref(false),
@@ -164,9 +97,7 @@ const asked = computed(() =>
   plan.value ? { ...plan.value, visit_date: planDate.value } : trip.form,
 )
 const resultVisible = computed(() => !!plan.value || course.waitingTimes.length > 0)
-const resultMarkers = computed(
-  () => plan.value?.items.map((i) => ({ ...i.place, order: i.order, leg_m: i.leg_m })) ?? [],
-)
+const resultMarkers = computed(() => markersOf(plan.value?.items))
 function select(placeId) {
   selected.value = placeId
   document.getElementById('slot-' + placeId)?.scrollIntoView?.({ block: 'nearest' })
@@ -179,7 +110,7 @@ watch(
   (waiting) => waiting && bringUp(resultHeading.value, 'start'),
   { flush: 'post' },
 )
-async function generate(place = picked.value) {
+async function generate(place) {
   if (course.busy || course.saving) return
   const made = await course.recommend(trip.form, place, { showSlots: true })
   if (made) {
@@ -200,55 +131,49 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <section class="home-hero">
-    <h1 class="home-title" :style="{ '--chars': headline.length }">
-      <template v-if="rising">
-        <template v-for="(word, i) in words" :key="i"
-          ><span class="word"
-            ><span
-              :style="{ '--i': i }"
-              @animationend="i === words.length - 1 && (rising = false)"
-              >{{ word }}</span
-            ></span
-          >{{ ' ' }}</template
-        >
-      </template>
-      <template v-else>{{ headline }}</template>
+    <div class="hero-scene" aria-hidden="true">
+      <picture v-for="(widths, layer) in scene" :key="layer" :class="layer">
+        <source
+          media="(max-width: 680px)"
+          :srcset="sceneFiles(`${layer}-narrow`, [900, 1400, 2000])"
+          sizes="max(115vw, 500px)"
+        />
+        <img
+          :src="`/images/${layer}-1600.webp`"
+          :srcset="sceneFiles(layer, widths)"
+          sizes="min(134vw, 2590px)"
+          width="3200"
+          height="1281"
+          alt=""
+          fetchpriority="high"
+        />
+      </picture>
+      <!-- 한 바퀴가 이어지도록 같은 글자를 두 번 놓는다. -->
+      <div v-rest class="hero-letters">
+        <span v-for="n in 2" :key="n">DANG DANG TRIP</span>
+      </div>
+    </div>
+    <h1 class="home-title" :style="{ '--chars': headline[0].join(' ').length }">
+      <span v-for="(line, l) in headline" :key="l" class="title-line"
+        ><template v-if="rising"
+          ><!-- 이름이 여럿이면 이름 사이에서도 줄을 나눌 수 있게 띄어쓰기마다 상자를 둔다. --><template
+            v-for="(word, i) in line"
+            :key="i"
+            ><span class="word" @animationend="l && i && (rising = false)"
+              ><template v-for="(piece, j) in word.split(' ')" :key="j"
+                >{{ j ? ' ' : ''
+                }}<span class="piece"
+                  ><span :style="{ '--i': l * 3 + i }">{{ piece }}</span></span
+                ></template
+              ></span
+            >{{ ' ' }}</template
+          ></template
+        ><template v-else>{{ line.join(' ') + ' ' }}</template></span
+      >
     </h1>
     <p class="sub">수도권에서 방문 시간과 동반 구역에 맞는 일정을 찾아보세요.</p>
     <div ref="heroForm" class="hero-form">
-      <div :class="{ 'demo-tools': demo || practice }">
-        <div v-if="demo || practice" class="actions between">
-          <strong>시연용 예보</strong>
-          <span class="fine" v-if="!picked">오래된 자료를 포함해 조건만 채워요.</span>
-          <button v-else class="link" :disabled="course.busy" @click="picked = null">
-            기준지 해제 ×
-          </button>
-        </div>
-        <div v-if="(demo || practice) && !picked" class="actions">
-          <button
-            v-if="demo"
-            class="outline fill-demo"
-            :disabled="course.busy"
-            @click="fillDemo(demo)"
-          >
-            {{ demo.base.name }} · 야외 카페
-          </button>
-          <button
-            v-if="practice"
-            class="outline fill-practice"
-            :disabled="course.busy"
-            @click="fillDemo(practice)"
-          >
-            {{ practice.base.name }} · 실내 교체 연습
-          </button>
-        </div>
-        <p role="status" :class="picked ? 'fine' : 'sr-only'">
-          <template v-if="picked">
-            기준 여행지 <strong>{{ picked.name }}</strong> · 방문 전 동반 규정을 확인해 주세요.
-          </template>
-        </p>
-      </div>
-      <TripFilterBar :preview="false" @generate="generate" />
+      <TripFilterBar :preview="false" @generate="generate()" />
     </div>
   </section>
   <section v-if="resultVisible" class="home-result section" aria-labelledby="home-result-title">
@@ -303,6 +228,7 @@ onBeforeUnmount(() => {
             {{ plan.reason }}
           </p>
           <WeatherStrip
+            plain
             :times="plan.items.map((i) => i.time)"
             :labels="plan.items.map((i) => kinds[i.place.kind])"
             :place="plan.base_place.name"
@@ -322,16 +248,9 @@ onBeforeUnmount(() => {
       </aside>
     </div>
   </section>
-  <WeatherStrip
-    class="strip"
-    v-if="!resultVisible && forecastPlace && !loading && !error"
-    :place="forecastPlace.name"
-    :times="times"
-    :labels="slotKinds"
-    :busy="fetching"
-    :weather="weather"
-  />
-  <RouterLink v-if="course.draft && !resultVisible" class="link" to="/courses/new"
+  <!-- 여행지가 정해지면 위의 일정에서 그곳의 날씨를 보여 준다. -->
+  <RegionWeather v-else />
+  <RouterLink v-if="course.draft && !resultVisible" class="link draft-link" to="/courses/new"
     >이전 초안 보기</RouterLink
   >
   <section class="section picks">
@@ -342,34 +261,25 @@ onBeforeUnmount(() => {
     </div>
     <div>
       <p role="alert" class="error" v-if="error">{{ error }}</p>
-      <p class="note" v-else-if="!loading && !markers.length">
+      <p class="note" v-else-if="!loading && !places.length">
         조건에 맞는 여행지가 없어요. 지역을 넓히거나 방문 시각을 조정해 보세요.
-        <span v-if="!trip.form.include_unverified"
-          >‘오래된 자료도 포함’을 켜면 방문 전 확인이 필요한 여행지도 찾을 수 있어요.</span
-        >
       </p>
       <ol :aria-busy="loading">
-        <li v-for="(p, i) in markers" :key="p.id" v-unfold class="pick">
+        <li v-for="(p, i) in places" :key="p.id" v-unfold class="pick">
           <span class="pick-order" aria-hidden="true">{{ i + 1 }}</span>
           <div>
-            <div class="place-title">
-              <h3>
-                <button
-                  type="button"
-                  :aria-disabled="loading || course.busy"
-                  @click="!loading && generate(p)"
-                >
-                  {{ p.name }}
-                </button>
-              </h3>
-              <StatusBadge :status="p.check?.status ?? 'check'" :check="p.check" />
-            </div>
-            <PlaceInfo :place="p" :check="p.check">
-              <template #lead>
-                <KindTile :kind="p.kind" size="icon" />
-                {{ [p.sigungu, p.tags?.[0]].filter(Boolean).join(' · ') }} ·
-              </template>
-            </PlaceInfo>
+            <h3>
+              <button
+                type="button"
+                :aria-disabled="loading || course.busy"
+                @click="!loading && generate(p)"
+              >
+                {{ p.name }}
+              </button>
+            </h3>
+            <p class="pick-meta">
+              {{ locationOf(p) }} <span class="tag">{{ category(p) }}</span>
+            </p>
           </div>
           <PlacePhoto
             :place="p"

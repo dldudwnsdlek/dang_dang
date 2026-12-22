@@ -1,31 +1,25 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
-import tourismPhotos from '@/data/placePhotos.json'
 import { motionAllowed, vTilt } from '@/utils/motion'
+import { photosOf } from '@/utils/placePhotos'
 import KindTile from './KindTile.vue'
 
 const props = defineProps({
   place: { type: Object, required: true },
-  size: { type: String, default: 'md' }, // banner · tall · md · sm
+  size: { type: String, default: 'md' }, // banner · tall · wide · md · sm
   // 글자가 중심인 목록에서는 사진이 없을 때 종류 타일로 채우지 않는다.
   fallback: { type: Boolean, default: true },
+  // 코스 카드의 작은 표지에서는 출처를 화면 아래에 모아 둔 표시로 대신한다.
+  caption: { type: Boolean, default: true },
   tilt: Boolean,
 })
 const selected = ref(0)
 const failed = ref([])
 // 버튼을 눌러 넘길 때만 그 방향으로 돌린다. 불러오지 못해 건너뛸 때는 바로 바꾼다.
 const turn = ref('')
-const photos = computed(() => {
-  const entries = (props.place.photo_urls ?? []).map((url) => ({ url, credit: '팀 수집 자료' }))
-  const tourism = tourismPhotos[props.place.id]
-  if (tourism?.name === props.place.name) {
-    entries.push({
-      url: props.size === 'sm' ? tourism.thumb : tourism.src,
-      credit: `한국관광공사(${tourism.license})`,
-    })
-  }
-  return entries.filter(({ url }) => !failed.value.includes(url))
-})
+const photos = computed(() =>
+  photosOf(props.place, props.size === 'sm').filter(({ url }) => !failed.value.includes(url)),
+)
 const photo = computed(() => photos.value[selected.value])
 const gallery = computed(() => props.size === 'banner' && (props.place.photo_urls?.length ?? 0) > 1)
 watch([() => props.place.id, () => props.place.photo_urls, () => props.size], () => {
@@ -93,7 +87,7 @@ function skipPhoto(url) {
         <span aria-hidden="true">›</span>
       </button>
     </div>
-    <figcaption v-if="size !== 'sm'">사진 · {{ photo.credit }}</figcaption>
+    <figcaption v-if="caption && size !== 'sm'">사진 · {{ photo.credit }}</figcaption>
   </figure>
   <KindTile v-else-if="fallback" :kind="place.kind || 'unknown'" :size="size" />
 </template>

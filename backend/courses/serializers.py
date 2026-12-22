@@ -22,7 +22,8 @@ class Conditions(serializers.Serializer):
     )
     area = serializers.ChoiceField(choices=AREAS, default="any")
     radius_km = serializers.IntegerField(default=1)
-    include_unverified = serializers.BooleanField(default=False)
+    # 오래된 자료도 늘 후보에 넣는다. 끄는 값은 자료 품질을 평가할 때만 쓴다.
+    include_unverified = serializers.BooleanField(default=True)
     message = serializers.CharField(max_length=200, allow_blank=True, default="", write_only=True)
     cafe_area = serializers.ChoiceField(choices=AREAS, required=False)
 

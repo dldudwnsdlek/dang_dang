@@ -38,12 +38,12 @@ class Request:
     """사용자가 정한 방문 조건"""
 
     visit_date: date
-    visit_time: str  # "14:00"
+    visit_time: str | None  # "14:00". 방문 시각을 정하지 않은 검색은 None이고 영업시간을 안 봐요
     area: str = "any"  # any / indoor / outdoor
     radius_km: float = 1.0
     base: tuple | None = None  # 기준 여행지 (위도, 경도). 기준 장소 자신이면 None
     today: date = field(default_factory=date.today)
-    stale_years: int = 2  # settings.POLICY_STALE_YEARS
+    stale_years: int | None = 2  # 이보다 오래된 자료를 가려내요. None이면 날짜를 따지지 않아요
 
 
 @dataclass
@@ -95,7 +95,7 @@ def check_place(p: PlaceFacts, req: Request) -> CheckResult:
 
     # 2) 영업 요일·시간
     weekday = req.visit_date.weekday()
-    opened = open_at_visit(p, req)
+    opened = True if req.visit_time is None else open_at_visit(p, req)
     if opened is None:
         check.append(("UNKNOWN_HOURS", f"{day}요일 영업시간을 확인해 주세요."))
     elif not opened and p.hours[weekday] is None:
@@ -132,12 +132,16 @@ def check_place(p: PlaceFacts, req: Request) -> CheckResult:
             ("PET_UNCLEAR", "반려견 동반 가능 여부가 분명하지 않아요. 먼저 가게에 물어보세요.")
         )
 
-    # 6) 자료가 오래됐는가
-    dates = [d for d in (p.verified_at, p.written_at) if d]
-    if not dates or max(dates) < years_before(req.today, req.stale_years):
-        check.append(
-            ("STALE_DATA", f"자료가 {req.stale_years}년 넘게 오래됐어요. 방문 전에 확인해 주세요.")
-        )
+    # 6) 자료가 오래됐는가 (서비스는 오래된 자료도 늘 포함해요. 평가할 때만 기준을 넣어 가려내요)
+    if req.stale_years is not None:
+        dates = [d for d in (p.verified_at, p.written_at) if d]
+        if not dates or max(dates) < years_before(req.today, req.stale_years):
+            check.append(
+                (
+                    "STALE_DATA",
+                    f"자료가 {req.stale_years}년 넘게 오래됐어요. 방문 전에 확인해 주세요.",
+                )
+            )
 
     # 판정: 불일치가 하나라도 있으면 무조건 no
     if no:
